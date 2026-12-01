@@ -1,0 +1,2336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Skill Tree — Incremental Clicker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        /* Strictly matte, tactile aesthetic - no neon anywhere except the Weaving Whisp canvas element */
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #141619;
+            color: #E2E4E9;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            touch-action: none;
+        }
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+        canvas:active {
+            cursor: grabbing;
+        }
+        canvas.pointer-hover {
+            cursor: pointer;
+        }
+        /* Matte card surfaces */
+        .matte-panel {
+            background-color: #21242B;
+            border: 1px solid #323744;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+        }
+        .matte-btn {
+            background-color: #2A2E37;
+            border: 1px solid #3D4352;
+            color: #D5D8E0;
+            transition: background-color 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+        }
+        .matte-btn:hover {
+            background-color: #343945;
+            border-color: #50586B;
+        }
+        .matte-btn:active {
+            transform: scale(0.97);
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #181A1F;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #323744;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-viewport Interactive Skill Tree Canvas -->
+    <canvas id="treeCanvas"></canvas>
+
+    <!-- Top Left HUD: Core Currency & Stats -->
+    <div class="fixed top-3 left-3 sm:top-4 sm:left-4 z-20 flex flex-col gap-2 pointer-events-none max-w-[calc(100vw-24px)]">
+        <div class="matte-panel rounded-xl px-4 py-3 pointer-events-auto">
+            <div class="flex items-baseline justify-between gap-4">
+                <span class="text-xs font-semibold uppercase tracking-wider text-[#8C93A4]">Tree Points</span>
+                <span id="nodesCountBadge" class="text-xs font-mono-num px-2 py-0.5 rounded-md bg-[#2A2E37] text-[#A8B0C2] border border-[#3A404E]">Nodes Unlocked: 0 / 400</span>
+            </div>
+            <div class="mt-0.5 flex items-baseline gap-2">
+                <span id="tpDisplay" class="text-2xl sm:text-3xl font-bold font-mono-num text-[#ECEEF2] tracking-tight">0</span>
+                <span class="text-xs font-semibold text-[#8C93A4]">TP</span>
+            </div>
+            <div class="mt-2 pt-2 border-t border-[#2E333F] grid grid-cols-2 gap-3 text-xs">
+                <div>
+                    <div class="text-[#7E8596]">Per Click</div>
+                    <div id="tpcDisplay" class="font-mono-num font-semibold text-[#C86D51] mt-0.5">+1 TP</div>
+                </div>
+                <div>
+                    <div class="text-[#7E8596]">Passive / Sec</div>
+                    <div id="tpsDisplay" class="font-mono-num font-semibold text-[#5E8B7E] mt-0.5">0.0 TP/s</div>
+                </div>
+            </div>
+            <!-- Active Whisp Status Pill (hidden until unlocked) -->
+            <div id="whispStatusPill" class="hidden mt-2 pt-2 border-t border-[#2E333F] flex items-center justify-between text-xs">
+                <span class="flex items-center gap-1.5 text-[#D8B4B4] font-medium">
+                    <span class="inline-block w-2 h-2 rounded-full bg-[#D93838]"></span>
+                    Weaving Whisp Active
+                </span>
+                <span id="whispDpsDisplay" class="font-mono-num text-[#B89090]">0 strikes/s</span>
+            </div>
+        </div>
+
+        <!-- Recurring 2-Minute Tree Upkeep Bill HUD Widget -->
+        <div id="billHudPanel" class="matte-panel rounded-xl px-4 py-2.5 pointer-events-auto transition-colors duration-200">
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                    <span id="billTitleText" class="text-xs font-semibold text-[#ECEEF2]">Bill #1: 40 TP</span>
+                    <span id="overdueBadge" class="hidden text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#4A272B] text-[#E69A9E] border border-[#733B42]">Overdue · 50% TP</span>
+                </div>
+                <span id="billTimerText" class="text-xs font-mono-num font-semibold text-[#D4A359]">02:00</span>
+            </div>
+            <!-- Matte Countdown Progress Bar -->
+            <div class="mt-1.5 w-full h-1.5 rounded-full bg-[#181B20] overflow-hidden border border-[#2C313D]">
+                <div id="billProgressBar" class="h-full rounded-full bg-[#5E8B7E] transition-all duration-150" style="width: 100%;"></div>
+            </div>
+            <div class="mt-2 flex items-center justify-between gap-2">
+                <span id="billSubText" class="text-[11px] text-[#8C93A4]">Auto-deducts at 00:00</span>
+                <button id="payBillBtn" class="hidden text-[11px] font-semibold px-2.5 py-1 rounded-md bg-[#2E3B38] text-[#8EC2B3] border border-[#45635B] hover:bg-[#384A46] cursor-pointer transition-colors">
+                    Pay Early
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Right Controls: Zoom, Recenter, Audio, Save/Reset -->
+    <div class="fixed top-3 right-3 sm:top-4 sm:right-4 z-20 flex flex-wrap items-center justify-end gap-2">
+        <div class="matte-panel rounded-xl flex items-center overflow-hidden">
+            <button id="zoomOutBtn" class="px-2.5 py-2 text-xs font-bold text-[#9AA2B4] hover:text-[#ECEEF2] hover:bg-[#2A2E37] cursor-pointer transition-colors" title="Zoom Out">−</button>
+            <span class="w-px h-4 bg-[#323744]"></span>
+            <button id="zoomInBtn" class="px-2.5 py-2 text-xs font-bold text-[#9AA2B4] hover:text-[#ECEEF2] hover:bg-[#2A2E37] cursor-pointer transition-colors" title="Zoom In">+</button>
+        </div>
+
+        <button id="centerBtn" class="matte-btn rounded-xl px-3 py-2 text-xs sm:text-sm font-medium flex items-center gap-1.5 cursor-pointer" title="Recenter Camera on Core Node">
+            <svg class="w-4 h-4 text-[#9AA2B4]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M12 2v4m0 12v4M2 12h4m12 0h4"></path>
+            </svg>
+            <span class="hidden sm:inline">Recenter</span>
+        </button>
+
+        <button id="soundBtn" class="matte-btn rounded-xl px-3 py-2 text-xs sm:text-sm font-medium flex items-center gap-1.5 cursor-pointer" title="Toggle Tactile Sound Effects">
+            <svg id="soundOnIcon" class="w-4 h-4 text-[#5E8B7E]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <svg id="soundOffIcon" class="w-4 h-4 text-[#7E8596] hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                <line x1="23" y1="9" x2="17" y2="15"></line>
+                <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+            <span id="soundLabel" class="hidden sm:inline">Sound On</span>
+        </button>
+
+        <button id="menuBtn" class="matte-btn rounded-xl px-3 py-2 text-xs sm:text-sm font-medium flex items-center gap-1.5 cursor-pointer" title="Save & Options">
+            <svg class="w-4 h-4 text-[#9AA2B4]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="1"></circle>
+                <circle cx="19" cy="12" r="1"></circle>
+                <circle cx="5" cy="12" r="1"></circle>
+            </svg>
+        </button>
+    </div>
+
+    <!-- Bottom Left Subtle Branch Legend & Controls Hint -->
+    <div class="fixed bottom-3 left-3 sm:bottom-4 sm:left-4 z-10 pointer-events-none hidden md:flex flex-col gap-1.5">
+        <div class="matte-panel rounded-xl px-3.5 py-2.5 text-xs text-[#8C93A4] flex items-center gap-3.5">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#C86D51]"></span>Strike</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#5E8B7E]"></span>Pulse</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#D4A359]"></span>Focus</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#5C7AEA]"></span>Aether</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#9B7EDE]"></span>Weave</span>
+            <span class="text-[#5C6374]">|</span>
+            <span>Drag to pan · Scroll to zoom</span>
+        </div>
+    </div>
+
+    <!-- Node Tooltip / Purchase Card -->
+    <div id="nodeCard" class="fixed z-30 hidden pointer-events-auto w-[calc(100vw-24px)] sm:w-80 left-3 bottom-3 sm:left-auto sm:bottom-auto matte-panel rounded-xl p-4 transition-opacity duration-100">
+        <div class="flex items-start justify-between gap-2">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span id="cardBranchTag" class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-[#2B303A] text-[#A4ACBE]">Branch</span>
+                    <span id="cardTierTag" class="text-[10px] font-mono-num text-[#7E8596]">Tier 1</span>
+                </div>
+                <h3 id="cardTitle" class="text-base font-bold text-[#ECEEF2] mt-1.5 leading-snug">Node Name</h3>
+            </div>
+            <button id="closeCardBtn" class="sm:hidden text-[#7E8596] hover:text-[#ECEEF2] p-1">✕</button>
+        </div>
+
+        <p id="cardDesc" class="text-xs text-[#9AA2B4] mt-1.5 leading-relaxed">Description of what this node does.</p>
+
+        <div class="mt-3 pt-2.5 border-t border-[#2E333F] flex items-center justify-between">
+            <div>
+                <div class="text-[10px] uppercase tracking-wider text-[#7E8596]">Effect</div>
+                <div id="cardEffect" class="text-xs font-semibold text-[#D5D8E0] mt-0.5">+1 TP per click</div>
+            </div>
+            <div class="text-right">
+                <div class="text-[10px] uppercase tracking-wider text-[#7E8596]">Cost</div>
+                <div id="cardCost" class="text-sm font-bold font-mono-num text-[#D4A359] mt-0.5">10 TP</div>
+            </div>
+        </div>
+
+        <button id="cardBuyBtn" class="mt-3 w-full py-2 px-3 rounded-lg text-xs font-semibold tracking-wide transition-colors cursor-pointer">
+            Purchase Node
+        </button>
+    </div>
+
+    <!-- Save / Reset Modal -->
+    <div id="settingsModal" class="fixed inset-0 z-40 hidden bg-black/60 flex items-center justify-center p-4">
+        <div class="matte-panel rounded-2xl max-w-sm w-full p-5">
+            <div class="flex items-center justify-between pb-3 border-b border-[#2E333F]">
+                <h2 class="text-base font-bold text-[#ECEEF2]">Skill Tree Options</h2>
+                <button id="closeModalBtn" class="text-[#8C93A4] hover:text-[#ECEEF2] px-2 py-1 text-sm cursor-pointer">✕</button>
+            </div>
+            <div class="mt-4 space-y-3 text-xs text-[#9AA2B4]">
+                <p>Progress is automatically saved to your browser every 15 seconds and upon unlocking nodes.</p>
+                <div id="saveStatusText" class="text-[#5E8B7E] font-medium h-4"></div>
+                <div class="grid grid-cols-2 gap-2.5 pt-1">
+                    <button id="manualSaveBtn" class="matte-btn rounded-xl py-2.5 px-3 font-semibold text-[#ECEEF2] cursor-pointer">
+                        Save Now
+                    </button>
+                    <button id="resetPromptBtn" class="rounded-xl py-2.5 px-3 font-semibold bg-[#3A2528] border border-[#5C363B] text-[#E0A8AE] hover:bg-[#472C30] cursor-pointer">
+                        Reset Tree
+                    </button>
+                </div>
+                <div id="resetConfirmBox" class="hidden mt-3 p-3 rounded-xl bg-[#291D20] border border-[#5C363B]">
+                    <p class="text-[#E0A8AE] font-medium mb-2.5">Are you sure? All 400 nodes and TP will be wiped.</p>
+                    <div class="flex gap-2">
+                        <button id="confirmResetBtn" class="flex-1 py-2 rounded-lg bg-[#8C3B43] text-white font-semibold hover:bg-[#A1454E] cursor-pointer">Yes, Reset</button>
+                        <button id="cancelResetBtn" class="flex-1 py-2 rounded-lg matte-btn font-semibold cursor-pointer">Cancel</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Banner -->
+    <div id="toastBanner" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-200 matte-panel rounded-xl px-4 py-2 text-xs font-medium text-[#ECEEF2]">
+        Saved
+    </div>
+
+<script>
+/**
+ * SKILL TREE — Incremental Clicker Game
+ * Complete, self-contained implementation with:
+ * - 401-node organic multi-directional non-overlapping skill tree (1 Core + 400 Upgrades)
+ * - Fog-of-War discovery system
+ * - Weaving Whisp glowing red trailing spirit
+ * - Recurring 2-minute Tree Upkeep Bill (40, 600, 1500, ...)
+ */
+(function() {
+    'use strict';
+
+    // =========================================================================
+    // 1. PALETTE, FORMATTING & CONSTANTS
+    // =========================================================================
+    const PALETTE = {
+        bg: '#141619',
+        gridDot: '#1D2026',
+        edgeLockedVisible: '#323846',
+        nodeAvailableFill: '#252932',
+        nodeAvailableBorder: '#4C5466',
+        nodeAffordableBorder: '#8D96AA',
+        coreFill: '#2B303B',
+        coreBorder: '#687187',
+        textPrimary: '#ECEEF2',
+        textMuted: '#8C93A4',
+        branches: {
+            core:   { name: 'Origin', color: '#8A93A6', dark: '#3E434F' },
+            strike: { name: 'Strike', color: '#C86D51', dark: '#593328' },
+            pulse:  { name: 'Pulse',  color: '#5E8B7E', dark: '#2C423C' },
+            focus:  { name: 'Focus',  color: '#D4A359', dark: '#5C4727' },
+            aether: { name: 'Aether', color: '#5C7AEA', dark: '#2B3869' },
+            weave:  { name: 'Weave',  color: '#9B7EDE', dark: '#453766' }
+        }
+    };
+
+    const SAVE_KEY = 'skill_tree_incremental_save_v2';
+    const BILL_INTERVAL_SECONDS = 120;
+
+    function formatNum(num) {
+        if (!isFinite(num)) return '0';
+        if (num < 1000) {
+            return num % 1 === 0 ? num.toString() : num.toFixed(1);
+        }
+        const suffixes = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc'];
+        const tier = Math.floor(Math.log10(Math.abs(num)) / 3);
+        if (tier >= suffixes.length) return num.toExponential(2);
+        const scale = Math.pow(10, tier * 3);
+        const scaled = num / scale;
+        return scaled.toFixed(scaled < 10 ? 2 : 1) + suffixes[tier];
+    }
+
+    function roundNiceCost(val) {
+        if (val < 50) return Math.round(val);
+        const mag = Math.pow(10, Math.floor(Math.log10(val)) - 1);
+        return Math.round(val / mag) * mag;
+    }
+
+    function getBillAmountForNumber(billNumber) {
+        const preset = [
+            40,          // Bill #1: 40 TP
+            600,         // Bill #2: 600 TP
+            100000,      // Bill #3: 100K TP
+            850000,      // Bill #4: 850K TP
+            6500000,     // Bill #5: 6.50M TP
+            45000000,    // Bill #6: 45.0M TP
+            300000000,   // Bill #7: 300M TP
+            2000000000   // Bill #8: 2.00B TP
+        ];
+        if (billNumber <= preset.length) {
+            return preset[billNumber - 1];
+        }
+        const extra = billNumber - preset.length;
+        return roundNiceCost(2000000000 * Math.pow(6.5, extra));
+    }
+
+    // =========================================================================
+    // 2. AUDIO ENGINE (Subtle Matte Clicks, Whisp Whistle & Upkeep Tone)
+    // =========================================================================
+    class SoundEngine {
+        constructor() {
+            this.enabled = true;
+            this.ctx = null;
+            this.lastWhispSound = 0;
+        }
+
+        init() {
+            if (!this.ctx && (window.AudioContext || window.webkitAudioContext)) {
+                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume();
+            }
+        }
+
+        playClick(isCrit = false) {
+            if (!this.enabled) return;
+            this.init();
+            if (!this.ctx) return;
+
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+
+            osc.type = 'triangle';
+            if (isCrit) {
+                osc.frequency.setValueAtTime(340, now);
+                osc.frequency.exponentialRampToValueAtTime(160, now + 0.09);
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+            } else {
+                osc.frequency.setValueAtTime(210 + Math.random() * 25, now);
+                osc.frequency.exponentialRampToValueAtTime(85, now + 0.055);
+                gain.gain.setValueAtTime(0.11, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+            }
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.11);
+        }
+
+        playUnlock(isSpecial = false) {
+            if (!this.enabled) return;
+            this.init();
+            if (!this.ctx) return;
+
+            const now = this.ctx.currentTime;
+            const notes = isSpecial ? [293.66, 369.99, 440, 587.33] : [261.63, 329.63];
+
+            notes.forEach((freq, idx) => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+                gain.gain.setValueAtTime(0.001, now + idx * 0.055);
+                gain.gain.linearRampToValueAtTime(0.11, now + idx * 0.055 + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.24);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now + idx * 0.055);
+                osc.stop(now + idx * 0.055 + 0.26);
+            });
+        }
+
+        playWhispStrike() {
+            if (!this.enabled) return;
+            this.init();
+            if (!this.ctx) return;
+
+            const now = this.ctx.currentTime;
+            if (now - this.lastWhispSound < 0.075) return;
+            this.lastWhispSound = now;
+
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            const base = 740 + Math.random() * 240;
+            osc.frequency.setValueAtTime(base, now);
+            osc.frequency.exponentialRampToValueAtTime(base * 1.28, now + 0.045);
+            osc.frequency.exponentialRampToValueAtTime(base * 0.85, now + 0.09);
+
+            gain.gain.setValueAtTime(0.032, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.1);
+        }
+
+        playBillTone(isOverdue = false) {
+            if (!this.enabled) return;
+            this.init();
+            if (!this.ctx) return;
+
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+
+            osc.type = 'triangle';
+            if (isOverdue) {
+                osc.frequency.setValueAtTime(145, now);
+                osc.frequency.setValueAtTime(110, now + 0.14);
+                gain.gain.setValueAtTime(0.11, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.36);
+            } else {
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.exponentialRampToValueAtTime(165, now + 0.18);
+                gain.gain.setValueAtTime(0.08, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.22);
+            }
+        }
+    }
+
+    const sound = new SoundEngine();
+
+    // =========================================================================
+    // 3. ORGANIC MULTI-DIRECTIONAL NON-OVERLAPPING CONSTELLATION GENERATOR
+    // =========================================================================
+    function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+        if ((Math.abs(ax - cx) < 0.01 && Math.abs(ay - cy) < 0.01) ||
+            (Math.abs(ax - dx) < 0.01 && Math.abs(ay - dy) < 0.01) ||
+            (Math.abs(bx - cx) < 0.01 && Math.abs(by - cy) < 0.01) ||
+            (Math.abs(bx - dx) < 0.01 && Math.abs(by - dy) < 0.01)) {
+            return false;
+        }
+        const ccw = (p1x, p1y, p2x, p2y, p3x, p3y) =>
+            (p3y - p1y) * (p2x - p1x) > (p2y - p1y) * (p3x - p1x);
+        return (ccw(ax, ay, cx, cy, dx, dy) !== ccw(bx, by, cx, cy, dx, dy)) &&
+               (ccw(ax, ay, bx, by, cx, cy) !== ccw(ax, ay, bx, by, dx, dy));
+    }
+
+    function pointToSegmentDist(px, py, ax, ay, bx, by) {
+        const vx = bx - ax;
+        const vy = by - ay;
+        const wx = px - ax;
+        const wy = py - ay;
+        const c1 = vx * wx + vy * wy;
+        if (c1 <= 0) return Math.hypot(px - ax, py - ay);
+        const c2 = vx * vx + vy * vy;
+        if (c2 <= c1) return Math.hypot(px - bx, py - by);
+        const b = c1 / c2;
+        return Math.hypot(px - (ax + b * vx), py - (ay + b * vy));
+    }
+
+    function generateSkillTree() {
+        const nodes = [];
+        const nodeMap = new Map();
+        const edges = [];
+
+        function addNode(cfg) {
+            const node = {
+                id: cfg.id,
+                x: cfg.x,
+                y: cfg.y,
+                radius: cfg.radius || 13.5,
+                branch: cfg.branch,
+                tier: cfg.tier || 1,
+                name: cfg.name,
+                desc: cfg.desc,
+                effectText: cfg.effectText,
+                cost: cfg.cost,
+                parents: cfg.parents || [],
+                children: [],
+                effect: cfg.effect,
+                isKeystone: !!cfg.isKeystone,
+                isWhispNode: !!cfg.isWhispNode,
+                purchased: !!cfg.purchased,
+                heading: cfg.heading !== undefined ? cfg.heading : Math.atan2(cfg.y, cfg.x)
+            };
+            nodes.push(node);
+            nodeMap.set(node.id, node);
+            for (const pid of node.parents) {
+                edges.push([pid, node.id]);
+            }
+            return node;
+        }
+
+        function isPlacementClear(x, y, radius, parentNode, allowTight = false) {
+            const minClearanceBuffer = allowTight ? 17 : 22;
+
+            for (let i = 0; i < nodes.length; i++) {
+                const other = nodes[i];
+                const d = Math.hypot(x - other.x, y - other.y);
+                const minDist = radius + other.radius + minClearanceBuffer;
+                if (d < minDist) return false;
+            }
+
+            for (let i = 0; i < edges.length; i++) {
+                const [pId, cId] = edges[i];
+                if (pId === parentNode.id || cId === parentNode.id) continue;
+                const a = nodeMap.get(pId);
+                const b = nodeMap.get(cId);
+                const segDist = pointToSegmentDist(x, y, a.x, a.y, b.x, b.y);
+                if (segDist < radius + 14) return false;
+            }
+
+            for (let i = 0; i < edges.length; i++) {
+                const [pId, cId] = edges[i];
+                const a = nodeMap.get(pId);
+                const b = nodeMap.get(cId);
+                if (segmentsIntersect(parentNode.x, parentNode.y, x, y, a.x, a.y, b.x, b.y)) {
+                    return false;
+                }
+            }
+
+            for (let i = 0; i < nodes.length; i++) {
+                const other = nodes[i];
+                if (other.id === parentNode.id) continue;
+                const segDist = pointToSegmentDist(other.x, other.y, parentNode.x, parentNode.y, x, y);
+                if (segDist < other.radius + 12) return false;
+            }
+
+            return true;
+        }
+
+        // Node 0: The Core
+        addNode({
+            id: 0,
+            x: 0,
+            y: 0,
+            radius: 38,
+            branch: 'core',
+            tier: 0,
+            name: 'Heart of the Canopy',
+            desc: 'The central nexus. Click or tap to harvest Tree Points (TP) and awaken surrounding roots.',
+            effectText: 'Base: 1 TP per click',
+            cost: 0,
+            parents: [],
+            effect: { type: 'core', value: 1 },
+            purchased: true
+        });
+
+        const branchMeta = {
+            strike: {
+                prefixes: ['Keen', 'Heavy', 'Tempered', 'Iron', 'Shatter', 'Focused', 'Primal', 'Titan', 'Seismic', 'Apex'],
+                nouns: ['Edge', 'Strike', 'Blow', 'Impact', 'Force', 'Cleaver', 'Tap', 'Touch', 'Fist', 'Will'],
+                makeEffect: (tier, idx) => {
+                    if (idx % 5 === 4) {
+                        const mult = 1.15 + Math.floor(tier / 3) * 0.05;
+                        return {
+                            effect: { type: 'clickMult', value: mult },
+                            effectText: `×${mult.toFixed(2)} Click TP`,
+                            desc: 'Channels kinetic resonance directly into every manual strike.'
+                        };
+                    }
+                    const flat = Math.max(1, Math.round(Math.pow(1.48, tier) * (1 + (idx % 3) * 0.25)));
+                    return {
+                        effect: { type: 'clickFlat', value: flat },
+                        effectText: `+${formatNum(flat)} TP per click`,
+                        desc: 'Hardens your focus, increasing the raw Tree Points harvested per click.'
+                    };
+                }
+            },
+            pulse: {
+                prefixes: ['Steady', 'Living', 'Deep', 'Verdant', 'Flowing', 'Ancient', 'Harmonic', 'Symbiotic', 'Endless', 'Gaia'],
+                nouns: ['Root', 'Pulse', 'Sap', 'Current', 'Vein', 'Rhythm', 'Grove', 'Bloom', 'Mote', 'Canopy'],
+                makeEffect: (tier, idx) => {
+                    if (idx % 6 === 5) {
+                        return {
+                            effect: { type: 'moteCount', value: 1 },
+                            effectText: '+1 Orbiting Mote',
+                            desc: 'Summons a matte stone satellite that orbits the core and periodically taps it.'
+                        };
+                    }
+                    if (idx % 5 === 3) {
+                        const mult = 1.18 + Math.floor(tier / 4) * 0.05;
+                        return {
+                            effect: { type: 'passiveMult', value: mult },
+                            effectText: `×${mult.toFixed(2)} Passive TP/s`,
+                            desc: 'Accelerates natural sap circulation across all passive nodes.'
+                        };
+                    }
+                    const tps = Math.max(1, Math.round(Math.pow(1.46, tier) * 1.2));
+                    return {
+                        effect: { type: 'passiveFlat', value: tps },
+                        effectText: `+${formatNum(tps)} TP / sec`,
+                        desc: 'Cultivates autonomous root tendrils that steadily generate Tree Points.'
+                    };
+                }
+            },
+            focus: {
+                prefixes: ['Sharp', 'Lucid', 'Precision', 'Golden', 'Insight', 'Clairvoyant', 'Gilded', 'Surgical', 'Solar', 'Zenith'],
+                nouns: ['Lens', 'Sight', 'Spark', 'Reflex', 'Instinct', 'Omen', 'Fracture', 'Echo', 'Flare', 'Mastery'],
+                makeEffect: (tier, idx) => {
+                    if (idx % 3 === 0) {
+                        return {
+                            effect: { type: 'critChance', value: 0.025 },
+                            effectText: '+2.5% Critical Strike Chance',
+                            desc: 'Sharpens timing to uncover weak points in the core for multiplied yields.'
+                        };
+                    } else if (idx % 3 === 1) {
+                        const critMult = 0.5 + Math.floor(tier / 3) * 0.25;
+                        return {
+                            effect: { type: 'critMult', value: critMult },
+                            effectText: `+${critMult.toFixed(2)}× Critical Damage`,
+                            desc: 'Amplifies the burst yield whenever a Critical Strike lands.'
+                        };
+                    } else {
+                        const globalMult = 1.08 + Math.floor(tier / 4) * 0.03;
+                        return {
+                            effect: { type: 'globalMult', value: globalMult },
+                            effectText: `×${globalMult.toFixed(2)} All TP Gains`,
+                            desc: 'Refines overall efficiency across both manual clicks and passive flows.'
+                        };
+                    }
+                }
+            },
+            aether: {
+                prefixes: ['Astral', 'Whispering', 'Veiled', 'Resonant', 'Crimson', 'Kinetic', 'Phantom', 'Thread', 'Woven', 'Sovereign'],
+                nouns: ['Thread', 'Conduit', 'Resonance', 'Vector', 'Spire', 'Sigil', 'Harmonic', 'Weave', 'Horizon', 'Beacon'],
+                makeEffect: (tier, idx) => {
+                    if (idx % 3 === 0) {
+                        const syn = 0.004 + Math.floor(tier / 4) * 0.001;
+                        return {
+                            effect: { type: 'synergyPerNode', value: syn },
+                            effectText: `+${(syn * 100).toFixed(1)}% All TP per Node Unlocked`,
+                            desc: 'Links every unlocked node in your tree into a unified resonant network.'
+                        };
+                    } else if (idx % 3 === 1) {
+                        const globalMult = 1.12 + Math.floor(tier / 3) * 0.04;
+                        return {
+                            effect: { type: 'globalMult', value: globalMult },
+                            effectText: `×${globalMult.toFixed(2)} Global TP Multiplier`,
+                            desc: 'Deepens aetheric density, multiplying every source of Tree Points.'
+                        };
+                    } else {
+                        const flatBoth = Math.max(2, Math.round(Math.pow(1.45, tier) * 1.1));
+                        return {
+                            effect: { type: 'hybridFlat', value: flatBoth },
+                            effectText: `+${formatNum(flatBoth)} Click & +${formatNum(flatBoth)} TP/s`,
+                            desc: 'Balances active and passive channels simultaneously.'
+                        };
+                    }
+                }
+            },
+            weave: {
+                prefixes: ['Sinous', 'Meandering', 'Entwined', 'Coiling', 'Arcing', 'Spiral', 'Subtle', 'Looming', 'Braided', 'Nexus'],
+                nouns: ['Filament', 'Loop', 'Knot', 'Curve', 'Bypass', 'Bridge', 'Drift', 'Tendril', 'Circuit', 'Lattice'],
+                makeEffect: (tier, idx) => {
+                    if (idx % 3 === 0) {
+                        const mult = 1.1 + Math.floor(tier / 4) * 0.03;
+                        return {
+                            effect: { type: 'globalMult', value: mult },
+                            effectText: `×${mult.toFixed(2)} All TP Gains`,
+                            desc: 'Cross-links distant branches to harmonize Tree Point generation.'
+                        };
+                    } else if (idx % 3 === 1) {
+                        const flat = Math.max(2, Math.round(Math.pow(1.46, tier)));
+                        return {
+                            effect: { type: 'clickFlat', value: flat },
+                            effectText: `+${formatNum(flat)} TP per click`,
+                            desc: 'Channels cross-branch tension into every click.'
+                        };
+                    } else {
+                        const tps = Math.max(2, Math.round(Math.pow(1.45, tier)));
+                        return {
+                            effect: { type: 'passiveFlat', value: tps },
+                            effectText: `+${formatNum(tps)} TP / sec`,
+                            desc: 'Sustains a steady trickle along lateral root filaments.'
+                        };
+                    }
+                }
+            }
+        };
+
+        let nextId = 1;
+
+        const starterSpecs = [
+            {
+                angle: 0.12,
+                branch: 'strike',
+                name: 'First Awakening',
+                desc: 'Reinforces your touch against the core, doubling your starting harvest.',
+                effectText: '+1 TP per click (2 TP total)',
+                cost: 10,
+                effect: { type: 'clickFlat', value: 1 }
+            },
+            {
+                angle: 1.42,
+                branch: 'pulse',
+                name: 'Root Tendril',
+                desc: 'Extends a living root into the soil to draw Tree Points automatically.',
+                effectText: '+1 TP / sec',
+                cost: 15,
+                effect: { type: 'passiveFlat', value: 1 }
+            },
+            {
+                angle: 2.75,
+                branch: 'focus',
+                name: 'Keen Observation',
+                desc: 'Allows clicks to occasionally strike resonant grain lines for 3× TP.',
+                effectText: '+5% Critical Strike Chance',
+                cost: 20,
+                effect: { type: 'critChance', value: 0.05 }
+            },
+            {
+                angle: -2.05,
+                branch: 'weave',
+                name: 'Lateral Filament',
+                desc: 'Weaves a sideways root path that amplifies both active and passive yields.',
+                effectText: '+1 Click & +1 TP/s',
+                cost: 22,
+                effect: { type: 'hybridFlat', value: 1 }
+            },
+            {
+                angle: -0.95,
+                branch: 'aether',
+                name: 'Aether Thread',
+                desc: 'Each node unlocked across the entire tree slightly amplifies your TP gains.',
+                effectText: '+0.5% All TP per Node Unlocked',
+                cost: 25,
+                effect: { type: 'synergyPerNode', value: 0.005 }
+            }
+        ];
+
+        const activeTips = [];
+
+        for (const spec of starterSpecs) {
+            const dist = 108;
+            const node = addNode({
+                id: nextId++,
+                x: Math.cos(spec.angle) * dist,
+                y: Math.sin(spec.angle) * dist,
+                radius: 16.5,
+                branch: spec.branch,
+                tier: 1,
+                name: spec.name,
+                desc: spec.desc,
+                effectText: spec.effectText,
+                cost: spec.cost,
+                parents: [0],
+                effect: spec.effect,
+                isKeystone: true,
+                heading: spec.angle
+            });
+            activeTips.push({
+                nodeId: node.id,
+                heading: spec.angle,
+                curl: (spec.branch === 'weave' ? 0.35 : -0.22),
+                branch: spec.branch,
+                depth: 1
+            });
+        }
+
+        let seed = 88421;
+        function rand() {
+            seed = (seed * 1664525 + 1013904223) % 4294967296;
+            return seed / 4294967296;
+        }
+
+        const TARGET_ORGANIC_COUNT = 393;
+        let safetyCounter = 0;
+
+        while (nodes.length < TARGET_ORGANIC_COUNT && safetyCounter < 25000) {
+            safetyCounter++;
+
+            let tipObj;
+            if (activeTips.length > 0 && rand() < 0.84) {
+                const idx = Math.floor(Math.pow(rand(), 0.75) * activeTips.length);
+                tipObj = activeTips[idx];
+            } else {
+                const anchor = nodes[1 + Math.floor(rand() * (nodes.length - 1))];
+                const branchKeys = ['strike', 'pulse', 'focus', 'aether', 'weave'];
+                tipObj = {
+                    nodeId: anchor.id,
+                    heading: anchor.heading + (rand() > 0.5 ? 1.15 : -1.15),
+                    curl: (rand() - 0.5) * 0.5,
+                    branch: rand() < 0.35 ? 'weave' : branchKeys[Math.floor(rand() * branchKeys.length)],
+                    depth: anchor.tier + 1
+                };
+            }
+
+            const parentNode = nodeMap.get(tipObj.nodeId);
+            if (!parentNode || parentNode.children.length >= 3) {
+                const remIdx = activeTips.indexOf(tipObj);
+                if (remIdx !== -1) activeTips.splice(remIdx, 1);
+                continue;
+            }
+
+            const isKeystone = (nodes.length % 19 === 0);
+            const candRadius = isKeystone ? 17.5 : 13.5;
+
+            let placedNode = null;
+            for (let attempt = 0; attempt < 14; attempt++) {
+                const swing = (rand() - 0.5) * 2.35 + tipObj.curl * 0.65;
+                const tangentPull = (rand() < 0.35) ? (rand() > 0.5 ? 0.95 : -0.95) : 0;
+                const candAngle = tipObj.heading + swing + tangentPull + (attempt * 0.45);
+                const stepLen = 58 + rand() * 34;
+
+                const cx = parentNode.x + Math.cos(candAngle) * stepLen;
+                const cy = parentNode.y + Math.sin(candAngle) * stepLen;
+
+                const distFromOrigin = Math.hypot(cx, cy);
+                if (distFromOrigin < 88 || distFromOrigin > 1350) continue;
+
+                if (isPlacementClear(cx, cy, candRadius, parentNode, attempt > 9)) {
+                    const stepIndex = nodes.length - 1;
+                    const tier = Math.min(15, Math.floor(distFromOrigin / 82) + 1);
+                    const bKey = tipObj.branch;
+                    const meta = branchMeta[bKey];
+                    const effData = meta.makeEffect(tier, stepIndex);
+                    const pName = meta.prefixes[(stepIndex + tier) % meta.prefixes.length];
+                    const nName = meta.nouns[(stepIndex * 3 + tier) % meta.nouns.length];
+                    const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'][tier - 1];
+
+                    const progressionFactor = stepIndex / 390;
+                    const rawCost = 22 * Math.pow(1.031, stepIndex) * (0.85 + (distFromOrigin / 900) * 0.5);
+                    const cost = roundNiceCost(Math.min(3500000, rawCost * (0.92 + progressionFactor * 0.3)));
+
+                    const parentsList = [parentNode.id];
+
+                    if (rand() < 0.18) {
+                        for (let k = Math.max(1, nodes.length - 25); k < nodes.length; k++) {
+                            const neighbor = nodes[k];
+                            if (neighbor.id === parentNode.id || neighbor.children.length >= 3) continue;
+                            const nd = Math.hypot(neighbor.x - cx, neighbor.y - cy);
+                            if (nd > 55 && nd < 115) {
+                                let crossFree = true;
+                                for (const [ep, ec] of edges) {
+                                    const ea = nodeMap.get(ep);
+                                    const eb = nodeMap.get(ec);
+                                    if (segmentsIntersect(neighbor.x, neighbor.y, cx, cy, ea.x, ea.y, eb.x, eb.y)) {
+                                        crossFree = false;
+                                        break;
+                                    }
+                                }
+                                if (crossFree) {
+                                    parentsList.push(neighbor.id);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    placedNode = addNode({
+                        id: nextId++,
+                        x: cx,
+                        y: cy,
+                        radius: candRadius,
+                        branch: bKey,
+                        tier: tier,
+                        name: `${pName} ${nName} ${roman}`,
+                        desc: effData.desc,
+                        effectText: effData.effectText,
+                        cost: cost,
+                        parents: parentsList,
+                        effect: effData.effect,
+                        isKeystone: isKeystone,
+                        heading: candAngle
+                    });
+
+                    tipObj.nodeId = placedNode.id;
+                    tipObj.heading = candAngle;
+                    tipObj.depth += 1;
+                    if (rand() < 0.25) tipObj.curl = -tipObj.curl;
+
+                    if (rand() < 0.34 && activeTips.length < 36) {
+                        const branchKeys = ['strike', 'pulse', 'focus', 'aether', 'weave'];
+                        const forkBranch = rand() < 0.28 ? branchKeys[Math.floor(rand() * branchKeys.length)] : bKey;
+                        activeTips.push({
+                            nodeId: placedNode.id,
+                            heading: candAngle + (rand() > 0.5 ? 1.05 : -1.05),
+                            curl: (rand() - 0.5) * 0.45,
+                            branch: forkBranch,
+                            depth: tipObj.depth
+                        });
+                    }
+                    break;
+                }
+            }
+
+            if (!placedNode) {
+                const remIdx = activeTips.indexOf(tipObj);
+                if (remIdx !== -1) activeTips.splice(remIdx, 1);
+            }
+        }
+
+        // Pinnacle Constellation: The Weaving Whisp (8 High-Tier Nodes -> Total 401)
+        let anchorNode = nodes[nodes.length - 1];
+        let maxR = 0;
+        for (let i = 1; i < nodes.length; i++) {
+            const d = Math.hypot(nodes[i].x, nodes[i].y);
+            if (d > maxR) {
+                maxR = d;
+                anchorNode = nodes[i];
+            }
+        }
+
+        const outAngle = Math.atan2(anchorNode.y, anchorNode.x);
+        const perpAngle = outAngle + Math.PI * 0.5;
+        const ux = Math.cos(outAngle);
+        const uy = Math.sin(outAngle);
+        const px = Math.cos(perpAngle);
+        const py = Math.sin(perpAngle);
+
+        const whispOffsets = [
+            { f: 88,  s: 0,    r: 23, key: true,  name: 'Weaving Whisp', cost: 2500000,
+              desc: 'Awakens a tiny, hyper-agile crimson spirit that streaks across the canopy with a glowing red trail, piercing the center node repeatedly at blistering speed.',
+              effectText: 'Summons the Weaving Whisp (Auto-strikes Core for 150% Click TP)',
+              effect: { type: 'unlockWhisp', value: 1 }, parentsIdx: [-1] },
+            { f: 162, s: -78,  r: 17, key: false, name: 'Whistling Trajectory', cost: 6500000,
+              desc: 'Sharpens the Weaving Whisp’s turning arcs so it whips back through the core far more frequently.',
+              effectText: '+45% Weaving Whisp Strike Rate & Speed',
+              effect: { type: 'whispSpeed', value: 1.45 }, parentsIdx: [0] },
+            { f: 162, s: 78,   r: 17, key: false, name: 'Crimson Resonance', cost: 8000000,
+              desc: 'Each pass of the Weaving Whisp sears the core with concentrated kinetic energy.',
+              effectText: '×2.5 Weaving Whisp Strike Damage',
+              effect: { type: 'whispPower', value: 2.5 }, parentsIdx: [0] },
+            { f: 245, s: -115, r: 17, key: false, name: 'Scarlet Afterimage', cost: 22000000,
+              desc: 'Elongates the Weaving Whisp’s luminous trail and triggers shockwave echoes on every strike.',
+              effectText: '×3.0 Weaving Whisp Damage & Longer Trail',
+              effect: { type: 'whispPower', value: 3.0 }, parentsIdx: [1] },
+            { f: 245, s: 115,  r: 19, key: true,  name: 'Twin Weaving Whisp', cost: 35000000,
+              desc: 'Splits the crimson spark into two independent Weaving Whisps dancing in counter-orbits.',
+              effectText: '+1 Additional Weaving Whisp',
+              effect: { type: 'whispCount', value: 1 }, parentsIdx: [2] },
+            { f: 325, s: -58,  r: 18, key: false, name: 'Hyper-Whistle Velocity', cost: 85000000,
+              desc: 'Pushes the Weaving Whisps to near-instantaneous figure-eight passes across the core.',
+              effectText: '+65% Weaving Whisp Strike Rate',
+              effect: { type: 'whispSpeed', value: 1.65 }, parentsIdx: [3, 1] },
+            { f: 325, s: 58,   r: 18, key: false, name: 'Yaka Piercing Precision', cost: 110000000,
+              desc: 'Every Weaving Whisp strike inherits your full Critical Strike Chance and Multiplier.',
+              effectText: 'Weaving Whisps Can Critically Strike (×4 Base)',
+              effect: { type: 'whispCrit', value: 4.0 }, parentsIdx: [4, 2] },
+            { f: 410, s: 0,    r: 25, key: true,  name: 'Infinity Weaving', cost: 400000000,
+              desc: 'Summons a third Weaving Whisp and unleashes a relentless crimson storm upon the Heart of the Canopy.',
+              effectText: '+1 Weaving Whisp, +50% Speed & ×5 Whisp Power',
+              effect: { type: 'whispInfinity', value: 1 }, parentsIdx: [5, 6] }
+        ];
+
+        const createdWhispIds = [];
+        for (let wIdx = 0; wIdx < whispOffsets.length; wIdx++) {
+            const spec = whispOffsets[wIdx];
+            const wx = anchorNode.x + ux * spec.f + px * spec.s;
+            const wy = anchorNode.y + uy * spec.f + py * spec.s;
+            const pIds = spec.parentsIdx.map(pi => (pi === -1 ? anchorNode.id : createdWhispIds[pi]));
+
+            const wNode = addNode({
+                id: nextId++,
+                x: wx,
+                y: wy,
+                radius: spec.r,
+                branch: 'weave',
+                tier: 16,
+                name: spec.name,
+                desc: spec.desc,
+                effectText: spec.effectText,
+                cost: spec.cost,
+                parents: pIds,
+                effect: spec.effect,
+                isKeystone: spec.key,
+                isWhispNode: true
+            });
+            createdWhispIds.push(wNode.id);
+        }
+
+        for (const node of nodes) {
+            for (const pid of node.parents) {
+                const parent = nodeMap.get(pid);
+                if (parent && !parent.children.includes(node.id)) {
+                    parent.children.push(node.id);
+                }
+            }
+        }
+
+        return { nodes, nodeMap };
+    }
+
+    const { nodes, nodeMap } = generateSkillTree();
+
+    // =========================================================================
+    // 4. GAME STATE & STATS RECALCULATION
+    // =========================================================================
+    const state = {
+        tp: 0,
+        totalTpEarned: 0,
+        totalClicks: 0,
+        bill: {
+            number: 1,
+            amountDue: getBillAmountForNumber(1),
+            timeRemaining: BILL_INTERVAL_SECONDS,
+            isOverdue: false
+        },
+        stats: {
+            tpPerClick: 1,
+            tpPerSec: 0,
+            critChance: 0,
+            critMult: 3.0,
+            moteCount: 0,
+            unlockedCount: 1,
+            whispCount: 0,
+            whispSpeedMult: 1.0,
+            whispPowerMult: 1.5,
+            whispCanCrit: false,
+            whispCritMult: 4.0
+        },
+        camera: {
+            x: 0,
+            y: 0,
+            zoom: 1.0,
+            targetZoom: 1.0
+        },
+        corePulse: 0,
+        hoveredNodeId: null,
+        selectedNodeId: null
+    };
+
+    function isNodeVisible(node) {
+        if (node.purchased) return true;
+        for (let i = 0; i < node.parents.length; i++) {
+            const p = nodeMap.get(node.parents[i]);
+            if (p && p.purchased) return true;
+        }
+        return false;
+    }
+
+    function recalculateStats() {
+        let clickFlat = 1;
+        let clickMult = 1;
+        let passiveFlat = 0;
+        let passiveMult = 1;
+        let critChance = 0;
+        let critMult = 3.0;
+        let globalMult = 1;
+        let synergyRate = 0;
+        let moteCount = 0;
+        let unlockedCount = 0;
+
+        let whispCount = 0;
+        let whispSpeedMult = 1.0;
+        let whispPowerMult = 1.5;
+        let whispCanCrit = false;
+        let whispCritMult = 4.0;
+
+        for (let i = 0; i < nodes.length; i++) {
+            const n = nodes[i];
+            if (!n.purchased) continue;
+            unlockedCount++;
+            const eff = n.effect;
+            if (!eff) continue;
+
+            switch (eff.type) {
+                case 'clickFlat':
+                    clickFlat += eff.value;
+                    break;
+                case 'clickMult':
+                    clickMult *= eff.value;
+                    break;
+                case 'passiveFlat':
+                    passiveFlat += eff.value;
+                    break;
+                case 'passiveMult':
+                    passiveMult *= eff.value;
+                    break;
+                case 'critChance':
+                    critChance += eff.value;
+                    break;
+                case 'critMult':
+                    critMult += eff.value;
+                    break;
+                case 'globalMult':
+                    globalMult *= eff.value;
+                    break;
+                case 'synergyPerNode':
+                    synergyRate += eff.value;
+                    break;
+                case 'hybridFlat':
+                    clickFlat += eff.value;
+                    passiveFlat += eff.value;
+                    break;
+                case 'moteCount':
+                    moteCount += eff.value;
+                    break;
+                case 'unlockWhisp':
+                    whispCount += eff.value;
+                    break;
+                case 'whispCount':
+                    whispCount += eff.value;
+                    break;
+                case 'whispSpeed':
+                    whispSpeedMult *= eff.value;
+                    break;
+                case 'whispPower':
+                    whispPowerMult *= eff.value;
+                    break;
+                case 'whispCrit':
+                    whispCanCrit = true;
+                    whispCritMult = Math.max(whispCritMult, eff.value);
+                    break;
+                case 'whispInfinity':
+                    whispCount += 1;
+                    whispSpeedMult *= 1.5;
+                    whispPowerMult *= 5.0;
+                    break;
+            }
+        }
+
+        const synergyMult = 1 + (unlockedCount * synergyRate);
+        const overduePenalty = state.bill.isOverdue ? 0.5 : 1.0;
+        const totalMult = globalMult * synergyMult * overduePenalty;
+
+        state.stats.tpPerClick = clickFlat * clickMult * totalMult;
+        state.stats.tpPerSec = passiveFlat * passiveMult * totalMult;
+        state.stats.critChance = Math.min(0.85, critChance);
+        state.stats.critMult = critMult;
+        state.stats.moteCount = moteCount;
+        state.stats.unlockedCount = unlockedCount;
+        state.stats.whispCount = whispCount;
+        state.stats.whispSpeedMult = whispSpeedMult;
+        state.stats.whispPowerMult = whispPowerMult;
+        state.stats.whispCanCrit = whispCanCrit;
+        state.stats.whispCritMult = whispCritMult;
+
+        syncWhisps(whispCount);
+        updateHUD();
+        refreshCardAffordability();
+    }
+
+    function advanceToNextBill() {
+        state.bill.number += 1;
+        state.bill.amountDue = getBillAmountForNumber(state.bill.number);
+        state.bill.timeRemaining = BILL_INTERVAL_SECONDS;
+        state.bill.isOverdue = false;
+        recalculateStats();
+    }
+
+    function processBillDue() {
+        const due = state.bill.amountDue;
+        if (state.tp >= due) {
+            state.tp -= due;
+            const paidAmount = due;
+            advanceToNextBill();
+            sound.playBillTone(false);
+            showToast(`Upkeep Paid: -${formatNum(paidAmount)} TP • Next Bill: ${formatNum(state.bill.amountDue)} TP in 2:00`);
+            saveGame(false);
+        } else {
+            const partial = Math.floor(state.tp);
+            state.tp = 0;
+            state.bill.amountDue = Math.max(1, due - partial);
+            state.bill.timeRemaining = 0;
+            state.bill.isOverdue = true;
+            recalculateStats();
+            sound.playBillTone(true);
+            showToast(`Bill Overdue! ${formatNum(state.bill.amountDue)} TP remaining (50% TP penalty)`);
+            saveGame(false);
+        }
+    }
+
+    function payBillEarlyOrSettle() {
+        if (state.tp < state.bill.amountDue) return;
+        const paid = state.bill.amountDue;
+        const wasOverdue = state.bill.isOverdue;
+        state.tp -= paid;
+        advanceToNextBill();
+        sound.playBillTone(false);
+        showToast(
+            wasOverdue
+                ? `Debt Settled (-${formatNum(paid)} TP) • Normal efficiency restored!`
+                : `Bill Paid Early (-${formatNum(paid)} TP) • Next Bill: ${formatNum(state.bill.amountDue)} TP in 2:00`
+        );
+        saveGame(false);
+    }
+
+    function purchaseNode(nodeId) {
+        const node = nodeMap.get(nodeId);
+        if (!node || node.purchased || !isNodeVisible(node)) return false;
+        if (state.tp < node.cost) return false;
+
+        state.tp -= node.cost;
+        node.purchased = true;
+
+        sound.playUnlock(node.isKeystone || node.isWhispNode);
+        spawnRingEffect(node.x, node.y, PALETTE.branches[node.branch].color, node.radius * 2.4);
+
+        if (node.isWhispNode && node.effect && node.effect.type === 'unlockWhisp') {
+            showToast('Weaving Whisp Awakened!');
+        }
+
+        recalculateStats();
+        showNodeCard(node);
+        saveGame(false);
+        return true;
+    }
+
+    // =========================================================================
+    // 5. WEAVING WHISP & PARTICLE SYSTEMS
+    // =========================================================================
+    const whisps = [];
+    const floatingTexts = [];
+    const ringEffects = [];
+    const sparks = [];
+    let moteTimer = 0;
+
+    function syncWhisps(targetCount) {
+        while (whisps.length < targetCount) {
+            const angle = (whisps.length * 2.1) + Math.random() * 0.5;
+            whisps.push({
+                x: Math.cos(angle) * 260,
+                y: Math.sin(angle) * 260,
+                vx: -Math.sin(angle) * 500,
+                vy: Math.cos(angle) * 500,
+                phase: 'attack',
+                orbitAngle: angle,
+                turnSign: whisps.length % 2 === 0 ? 1 : -1,
+                trail: [],
+                strikeCooldown: 0
+            });
+        }
+        while (whisps.length > targetCount) {
+            whisps.pop();
+        }
+    }
+
+    function updateWhisps(dt) {
+        if (whisps.length === 0) return;
+
+        const speedMult = state.stats.whispSpeedMult;
+        const baseSpeed = 880 * Math.min(2.6, Math.pow(speedMult, 0.65));
+        const maxTrailLen = Math.min(48, Math.round(28 + speedMult * 4));
+
+        for (let i = 0; i < whisps.length; i++) {
+            const w = whisps[i];
+            if (w.strikeCooldown > 0) w.strikeCooldown -= dt;
+
+            const distToCenter = Math.hypot(w.x, w.y);
+
+            if (w.phase === 'attack') {
+                const desiredAngle = Math.atan2(-w.y, -w.x);
+                const curAngle = Math.atan2(w.vy, w.vx);
+                let diff = desiredAngle - curAngle;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+
+                const turnRate = 11.5 * Math.min(2.4, speedMult);
+                const newAngle = curAngle + Math.max(-turnRate * dt, Math.min(turnRate * dt, diff));
+                w.vx = Math.cos(newAngle) * baseSpeed;
+                w.vy = Math.sin(newAngle) * baseSpeed;
+
+                if (distToCenter < 34 && w.strikeCooldown <= 0) {
+                    triggerWhispCoreStrike(w);
+                    w.strikeCooldown = Math.max(0.055, 0.22 / speedMult);
+                    w.phase = 'sweep';
+                    w.turnSign = (Math.random() < 0.72) ? -w.turnSign : w.turnSign;
+                    const burstAngle = Math.atan2(w.vy, w.vx) + w.turnSign * 0.35;
+                    w.vx = Math.cos(burstAngle) * baseSpeed * 1.12;
+                    w.vy = Math.sin(burstAngle) * baseSpeed * 1.12;
+                }
+            } else {
+                const curAngle = Math.atan2(w.vy, w.vx);
+                const curveRate = w.turnSign * (4.8 * Math.min(2.2, speedMult));
+                const newAngle = curAngle + curveRate * dt;
+                w.vx = Math.cos(newAngle) * baseSpeed;
+                w.vy = Math.sin(newAngle) * baseSpeed;
+
+                if (distToCenter > 155 / Math.min(1.8, Math.pow(speedMult, 0.35))) {
+                    w.phase = 'attack';
+                }
+            }
+
+            w.x += w.vx * dt;
+            w.y += w.vy * dt;
+
+            w.trail.push({ x: w.x, y: w.y });
+            while (w.trail.length > maxTrailLen) {
+                w.trail.shift();
+            }
+        }
+    }
+
+    function triggerWhispCoreStrike(whisp) {
+        let gain = state.stats.tpPerClick * state.stats.whispPowerMult;
+        let isCrit = false;
+
+        if (state.stats.whispCanCrit && Math.random() < state.stats.critChance) {
+            isCrit = true;
+            gain *= state.stats.whispCritMult;
+        }
+
+        state.tp += gain;
+        state.totalTpEarned += gain;
+        state.corePulse = Math.min(1, state.corePulse + 0.45);
+        sound.playWhispStrike();
+
+        for (let s = 0; s < 4; s++) {
+            const ang = Math.atan2(whisp.vy, whisp.vx) + (Math.random() - 0.5) * 1.4;
+            const spd = 90 + Math.random() * 140;
+            sparks.push({
+                x: whisp.x,
+                y: whisp.y,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                life: 0.24,
+                maxLife: 0.24
+            });
+        }
+
+        if (floatingTexts.length < 28) {
+            spawnFloatingText(
+                (Math.random() - 0.5) * 36,
+                -26 + (Math.random() - 0.5) * 20,
+                `+${formatNum(gain)}`,
+                isCrit ? '#E06C6C' : '#D94848',
+                isCrit
+            );
+        }
+    }
+
+    function triggerManualCoreClick(worldX, worldY) {
+        state.totalClicks++;
+        let gain = state.stats.tpPerClick;
+        let isCrit = false;
+
+        if (state.stats.critChance > 0 && Math.random() < state.stats.critChance) {
+            isCrit = true;
+            gain *= state.stats.critMult;
+        }
+
+        state.tp += gain;
+        state.totalTpEarned += gain;
+        state.corePulse = 1.0;
+
+        sound.playClick(isCrit);
+        spawnRingEffect(0, 0, isCrit ? '#D4A359' : '#8A93A6', isCrit ? 82 : 64);
+
+        const tx = Math.max(-28, Math.min(28, worldX || 0));
+        const ty = Math.max(-28, Math.min(28, worldY || -18)) - 14;
+        spawnFloatingText(
+            tx,
+            ty,
+            isCrit ? `CRIT +${formatNum(gain)}` : `+${formatNum(gain)}`,
+            isCrit ? '#D4A359' : '#ECEEF2',
+            isCrit
+        );
+
+        updateHUD();
+        refreshCardAffordability();
+    }
+
+    function spawnFloatingText(x, y, text, color, isLarge = false) {
+        floatingTexts.push({
+            x,
+            y,
+            vy: -42 - Math.random() * 16,
+            text,
+            color,
+            isLarge,
+            life: 0.85,
+            maxLife: 0.85
+        });
+    }
+
+    function spawnRingEffect(x, y, color, maxRadius) {
+        ringEffects.push({
+            x,
+            y,
+            color,
+            radius: 14,
+            maxRadius,
+            life: 0.38,
+            maxLife: 0.38
+        });
+    }
+
+    // =========================================================================
+    // 6. CANVAS RENDERING PIPELINE
+    // =========================================================================
+    const canvas = document.getElementById('treeCanvas');
+    const ctx = canvas.getContext('2d');
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+
+    function resizeCanvas() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        canvas.width = Math.floor(viewW * dpr);
+        canvas.height = Math.floor(viewH * dpr);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function screenToWorld(sx, sy) {
+        return {
+            x: (sx - viewW * 0.5) / state.camera.zoom + state.camera.x,
+            y: (sy - viewH * 0.5) / state.camera.zoom + state.camera.y
+        };
+    }
+
+    function worldToScreen(wx, wy) {
+        return {
+            x: (wx - state.camera.x) * state.camera.zoom + viewW * 0.5,
+            y: (wy - state.camera.y) * state.camera.zoom + viewH * 0.5
+        };
+    }
+
+    function render(timeSec) {
+        ctx.save();
+        ctx.scale(dpr, dpr);
+
+        ctx.fillStyle = PALETTE.bg;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        const zoom = state.camera.zoom;
+        const gridStep = 80 * zoom;
+        if (gridStep >= 14) {
+            const offsetX = ((-state.camera.x * zoom + viewW * 0.5) % gridStep + gridStep) % gridStep;
+            const offsetY = ((-state.camera.y * zoom + viewH * 0.5) % gridStep + gridStep) % gridStep;
+            ctx.fillStyle = PALETTE.gridDot;
+            for (let gx = offsetX; gx < viewW; gx += gridStep) {
+                for (let gy = offsetY; gy < viewH; gy += gridStep) {
+                    ctx.fillRect(gx - 1, gy - 1, 2, 2);
+                }
+            }
+        }
+
+        ctx.translate(viewW * 0.5, viewH * 0.5);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-state.camera.x, -state.camera.y);
+
+        const halfW = (viewW * 0.5) / zoom + 120;
+        const halfH = (viewH * 0.5) / zoom + 120;
+        const minX = state.camera.x - halfW;
+        const maxX = state.camera.x + halfW;
+        const minY = state.camera.y - halfH;
+        const maxY = state.camera.y + halfH;
+
+        // 1. Render Edges
+        ctx.lineCap = 'round';
+        for (let i = 1; i < nodes.length; i++) {
+            const node = nodes[i];
+            if (!isNodeVisible(node)) continue;
+
+            for (let pIdx = 0; pIdx < node.parents.length; pIdx++) {
+                const parent = nodeMap.get(node.parents[pIdx]);
+                if (!parent || !parent.purchased) continue;
+
+                if (Math.max(node.x, parent.x) < minX || Math.min(node.x, parent.x) > maxX ||
+                    Math.max(node.y, parent.y) < minY || Math.min(node.y, parent.y) > maxY) {
+                    continue;
+                }
+
+                ctx.beginPath();
+                ctx.moveTo(parent.x, parent.y);
+                ctx.lineTo(node.x, node.y);
+
+                if (node.purchased) {
+                    ctx.strokeStyle = PALETTE.branches[node.branch].color;
+                    ctx.lineWidth = node.isKeystone ? 3.2 : 2.3;
+                    ctx.globalAlpha = 0.85;
+                } else {
+                    ctx.strokeStyle = PALETTE.edgeLockedVisible;
+                    ctx.lineWidth = 1.6;
+                    ctx.globalAlpha = 0.9;
+                }
+                ctx.stroke();
+            }
+        }
+        ctx.globalAlpha = 1.0;
+
+        // 2. Render Orbiting Mote Satellites
+        if (state.stats.moteCount > 0) {
+            const count = Math.min(24, state.stats.moteCount);
+            for (let m = 0; m < count; m++) {
+                const orbitR = 54 + (m % 3) * 10;
+                const ang = timeSec * (1.8 + (m % 3) * 0.3) + (m * Math.PI * 2) / count;
+                const mx = Math.cos(ang) * orbitR;
+                const my = Math.sin(ang) * orbitR;
+                ctx.beginPath();
+                ctx.arc(mx, my, 4.2, 0, Math.PI * 2);
+                ctx.fillStyle = '#5E8B7E';
+                ctx.fill();
+                ctx.lineWidth = 1.2;
+                ctx.strokeStyle = '#253832';
+                ctx.stroke();
+            }
+        }
+
+        // 3. Render Visible Skill Nodes (Nodes 1..400)
+        for (let i = 1; i < nodes.length; i++) {
+            const node = nodes[i];
+            if (node.x < minX || node.x > maxX || node.y < minY || node.y > maxY) continue;
+            if (!isNodeVisible(node)) continue;
+
+            const branchInfo = PALETTE.branches[node.branch];
+            const isHovered = (state.hoveredNodeId === node.id);
+            const isSelected = (state.selectedNodeId === node.id);
+            const canAfford = !node.purchased && state.tp >= node.cost;
+            const r = node.radius + (isHovered ? 2 : 0);
+
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+
+            if (node.purchased) {
+                ctx.fillStyle = branchInfo.color;
+                ctx.fill();
+                ctx.lineWidth = node.isKeystone ? 2.5 : 1.8;
+                ctx.strokeStyle = '#ECEEF2';
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(node.x, node.y, r * 0.36, 0, Math.PI * 2);
+                ctx.fillStyle = '#141619';
+                ctx.fill();
+            } else {
+                ctx.fillStyle = PALETTE.nodeAvailableFill;
+                ctx.fill();
+                ctx.lineWidth = canAfford ? 2.4 : 1.6;
+                ctx.strokeStyle = canAfford ? branchInfo.color : PALETTE.nodeAvailableBorder;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(node.x, node.y, r * 0.32, 0, Math.PI * 2);
+                ctx.fillStyle = canAfford ? branchInfo.color : branchInfo.dark;
+                ctx.fill();
+            }
+
+            if (isSelected || isHovered) {
+                ctx.beginPath();
+                ctx.arc(node.x, node.y, r + 4.5, 0, Math.PI * 2);
+                ctx.lineWidth = 1.5;
+                ctx.strokeStyle = '#9AA2B4';
+                ctx.stroke();
+            }
+        }
+
+        // 4. Render Central Core Node
+        const core = nodes[0];
+        const pulseScale = 1 + state.corePulse * 0.11;
+        const coreR = core.radius * pulseScale;
+
+        ctx.beginPath();
+        ctx.arc(0, 0, coreR + 6, 0, Math.PI * 2);
+        ctx.fillStyle = '#1B1E24';
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#2E3440';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+        ctx.fillStyle = state.hoveredNodeId === 0 ? '#323846' : PALETTE.coreFill;
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = state.corePulse > 0.1 ? '#A6B0C4' : PALETTE.coreBorder;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, coreR * 0.45, 0, Math.PI * 2);
+        ctx.fillStyle = '#8A93A6';
+        ctx.fill();
+
+        if (zoom >= 0.55) {
+            ctx.fillStyle = '#9AA2B4';
+            ctx.font = '600 10px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('CLICK CORE', 0, coreR + 20);
+        }
+
+        // 5. Render Expanding Pulse Rings
+        for (let i = 0; i < ringEffects.length; i++) {
+            const re = ringEffects[i];
+            const progress = 1 - (re.life / re.maxLife);
+            ctx.beginPath();
+            ctx.arc(re.x, re.y, re.radius, 0, Math.PI * 2);
+            ctx.strokeStyle = re.color;
+            ctx.lineWidth = 2 * (1 - progress);
+            ctx.globalAlpha = (1 - progress) * 0.65;
+            ctx.stroke();
+        }
+        ctx.globalAlpha = 1.0;
+
+        // 6. Render THE WEAVING WHISP (Glowing Red Dot & Trailing Ribbon)
+        if (whisps.length > 0) {
+            for (let i = 0; i < whisps.length; i++) {
+                const w = whisps[i];
+                const pts = w.trail;
+
+                if (pts.length >= 2) {
+                    ctx.save();
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    ctx.shadowColor = '#FF1E1E';
+                    ctx.shadowBlur = 16;
+
+                    for (let t = 1; t < pts.length; t++) {
+                        const frac = t / pts.length;
+                        ctx.beginPath();
+                        ctx.moveTo(pts[t - 1].x, pts[t - 1].y);
+                        ctx.lineTo(pts[t].x, pts[t].y);
+                        ctx.strokeStyle = `rgba(255, 36, 36, ${frac * 0.85})`;
+                        ctx.lineWidth = Math.max(0.8, frac * 5.2);
+                        ctx.stroke();
+                    }
+
+                    for (let t = Math.max(1, Math.floor(pts.length * 0.45)); t < pts.length; t++) {
+                        const frac = (t - pts.length * 0.45) / (pts.length * 0.55);
+                        ctx.beginPath();
+                        ctx.moveTo(pts[t - 1].x, pts[t - 1].y);
+                        ctx.lineTo(pts[t].x, pts[t].y);
+                        ctx.strokeStyle = `rgba(255, 195, 195, ${frac * 0.9})`;
+                        ctx.lineWidth = Math.max(0.5, frac * 2.0);
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+
+                ctx.save();
+                ctx.shadowColor = '#FF1A1A';
+                ctx.shadowBlur = 22;
+
+                ctx.beginPath();
+                ctx.arc(w.x, w.y, 6.5, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255, 30, 30, 0.42)';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(w.x, w.y, 3.6, 0, Math.PI * 2);
+                ctx.fillStyle = '#FF2424';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(w.x, w.y, 1.6, 0, Math.PI * 2);
+                ctx.fillStyle = '#FFF0F0';
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // 7. Render Sparks
+        if (sparks.length > 0) {
+            ctx.save();
+            ctx.shadowColor = '#FF2A2A';
+            ctx.shadowBlur = 10;
+            for (let i = 0; i < sparks.length; i++) {
+                const sp = sparks[i];
+                const alpha = sp.life / sp.maxLife;
+                ctx.fillStyle = `rgba(255, 70, 70, ${alpha})`;
+                ctx.beginPath();
+                ctx.arc(sp.x, sp.y, 2 * alpha, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        // 8. Render Floating Numbers
+        for (let i = 0; i < floatingTexts.length; i++) {
+            const ft = floatingTexts[i];
+            const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.4);
+            ctx.globalAlpha = alpha;
+            ctx.font = ft.isLarge ? '700 14px "JetBrains Mono", monospace' : '600 12px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = ft.color;
+            ctx.fillText(ft.text, ft.x, ft.y);
+        }
+        ctx.globalAlpha = 1.0;
+
+        ctx.restore();
+    }
+
+    // =========================================================================
+    // 7. MAIN SIMULATION LOOP
+    // =========================================================================
+    let lastTime = performance.now();
+    let hudSyncTimer = 0;
+
+    function update(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        if (!state.bill.isOverdue) {
+            state.bill.timeRemaining -= dt;
+            if (state.bill.timeRemaining <= 0) {
+                state.bill.timeRemaining = 0;
+                processBillDue();
+            }
+        }
+
+        if (state.stats.tpPerSec > 0) {
+            const passiveGain = state.stats.tpPerSec * dt;
+            state.tp += passiveGain;
+            state.totalTpEarned += passiveGain;
+        }
+
+        if (state.stats.moteCount > 0) {
+            moteTimer += dt;
+            const interval = Math.max(0.25, 1.6 / Math.sqrt(state.stats.moteCount));
+            if (moteTimer >= interval) {
+                moteTimer = 0;
+                const moteGain = state.stats.tpPerClick * 0.5;
+                state.tp += moteGain;
+                state.totalTpEarned += moteGain;
+                state.corePulse = Math.min(1, state.corePulse + 0.25);
+            }
+        }
+
+        updateWhisps(dt);
+
+        if (state.corePulse > 0) {
+            state.corePulse = Math.max(0, state.corePulse - dt * 3.8);
+        }
+
+        state.camera.zoom += (state.camera.targetZoom - state.camera.zoom) * Math.min(1, dt * 14);
+
+        for (let i = floatingTexts.length - 1; i >= 0; i--) {
+            const ft = floatingTexts[i];
+            ft.y += ft.vy * dt;
+            ft.life -= dt;
+            if (ft.life <= 0) floatingTexts.splice(i, 1);
+        }
+
+        for (let i = ringEffects.length - 1; i >= 0; i--) {
+            const re = ringEffects[i];
+            re.life -= dt;
+            const prog = 1 - (re.life / re.maxLife);
+            re.radius = 14 + (re.maxRadius - 14) * prog;
+            if (re.life <= 0) ringEffects.splice(i, 1);
+        }
+
+        for (let i = sparks.length - 1; i >= 0; i--) {
+            const sp = sparks[i];
+            sp.x += sp.vx * dt;
+            sp.y += sp.vy * dt;
+            sp.life -= dt;
+            if (sp.life <= 0) sparks.splice(i, 1);
+        }
+
+        hudSyncTimer += dt;
+        if (hudSyncTimer >= 0.08) {
+            hudSyncTimer = 0;
+            updateHUD();
+            refreshCardAffordability();
+        }
+
+        render(now / 1000);
+        requestAnimationFrame(update);
+    }
+
+    // =========================================================================
+    // 8. UI UPDATES & TOOLTIP CARD
+    // =========================================================================
+    const tpDisplay = document.getElementById('tpDisplay');
+    const tpcDisplay = document.getElementById('tpcDisplay');
+    const tpsDisplay = document.getElementById('tpsDisplay');
+    const nodesCountBadge = document.getElementById('nodesCountBadge');
+    const whispStatusPill = document.getElementById('whispStatusPill');
+    const whispDpsDisplay = document.getElementById('whispDpsDisplay');
+
+    const billTitleText = document.getElementById('billTitleText');
+    const overdueBadge = document.getElementById('overdueBadge');
+    const billTimerText = document.getElementById('billTimerText');
+    const billProgressBar = document.getElementById('billProgressBar');
+    const billSubText = document.getElementById('billSubText');
+    const payBillBtn = document.getElementById('payBillBtn');
+
+    const nodeCard = document.getElementById('nodeCard');
+    const cardBranchTag = document.getElementById('cardBranchTag');
+    const cardTierTag = document.getElementById('cardTierTag');
+    const cardTitle = document.getElementById('cardTitle');
+    const cardDesc = document.getElementById('cardDesc');
+    const cardEffect = document.getElementById('cardEffect');
+    const cardCost = document.getElementById('cardCost');
+    const cardBuyBtn = document.getElementById('cardBuyBtn');
+
+    let activeCardNode = null;
+
+    function updateHUD() {
+        tpDisplay.textContent = formatNum(state.tp);
+        tpcDisplay.textContent = `+${formatNum(state.stats.tpPerClick)} TP`;
+        tpsDisplay.textContent = `${formatNum(state.stats.tpPerSec)} TP/s`;
+        const upgradeNodesUnlocked = Math.max(0, state.stats.unlockedCount - 1);
+        const totalUpgradeNodes = nodes.length - 1;
+        nodesCountBadge.textContent = `Nodes Unlocked: ${upgradeNodesUnlocked} / ${totalUpgradeNodes}`;
+
+        const b = state.bill;
+        const canPayNow = state.tp >= b.amountDue;
+
+        if (b.isOverdue) {
+            billTitleText.textContent = `Debt Due: ${formatNum(b.amountDue)} TP`;
+            billTitleText.className = 'text-xs font-semibold text-[#E69A9E]';
+            overdueBadge.classList.remove('hidden');
+            billTimerText.textContent = 'OVERDUE';
+            billTimerText.className = 'text-xs font-mono-num font-bold text-[#C86D51]';
+            billProgressBar.style.width = '100%';
+            billProgressBar.className = 'h-full rounded-full bg-[#C86D51] transition-all duration-150';
+            billSubText.textContent = canPayNow ? 'Ready to clear debt' : 'Earn TP to settle balance';
+            payBillBtn.textContent = `Settle (${formatNum(b.amountDue)} TP)`;
+        } else {
+            billTitleText.textContent = `Bill #${b.number}: ${formatNum(b.amountDue)} TP`;
+            billTitleText.className = 'text-xs font-semibold text-[#ECEEF2]';
+            overdueBadge.classList.add('hidden');
+
+            const secs = Math.max(0, Math.ceil(b.timeRemaining));
+            const mins = Math.floor(secs / 60);
+            const remSecs = secs % 60;
+            billTimerText.textContent = `${String(mins).padStart(2, '0')}:${String(remSecs).padStart(2, '0')}`;
+
+            const pct = Math.max(0, Math.min(100, (b.timeRemaining / BILL_INTERVAL_SECONDS) * 100));
+            billProgressBar.style.width = `${pct}%`;
+
+            if (b.timeRemaining <= 15) {
+                billTimerText.className = 'text-xs font-mono-num font-semibold text-[#C86D51]';
+                billProgressBar.className = 'h-full rounded-full bg-[#C86D51] transition-all duration-150';
+            } else if (b.timeRemaining <= 45) {
+                billTimerText.className = 'text-xs font-mono-num font-semibold text-[#D4A359]';
+                billProgressBar.className = 'h-full rounded-full bg-[#D4A359] transition-all duration-150';
+            } else {
+                billTimerText.className = 'text-xs font-mono-num font-semibold text-[#8EC2B3]';
+                billProgressBar.className = 'h-full rounded-full bg-[#5E8B7E] transition-all duration-150';
+            }
+
+            billSubText.textContent = 'Auto-deducts at 00:00';
+            payBillBtn.textContent = 'Pay Early';
+        }
+
+        if (canPayNow) {
+            payBillBtn.classList.remove('hidden');
+        } else {
+            payBillBtn.classList.add('hidden');
+        }
+
+        if (state.stats.whispCount > 0) {
+            whispStatusPill.classList.remove('hidden');
+            const approxStrikes = (state.stats.whispCount * 4.5 * state.stats.whispSpeedMult).toFixed(1);
+            whispDpsDisplay.textContent = `~${approxStrikes} strikes/s`;
+        } else {
+            whispStatusPill.classList.add('hidden');
+        }
+    }
+
+    function showNodeCard(node) {
+        if (!node || !isNodeVisible(node)) {
+            hideNodeCard();
+            return;
+        }
+        activeCardNode = node;
+        const bInfo = PALETTE.branches[node.branch];
+
+        cardBranchTag.textContent = bInfo.name;
+        cardBranchTag.style.color = bInfo.color;
+        cardTierTag.textContent = node.id === 0 ? 'Center' : `Tier ${node.tier}`;
+        cardTitle.textContent = node.name;
+        cardDesc.textContent = node.desc;
+        cardEffect.textContent = node.id === 0
+            ? `Current: +${formatNum(state.stats.tpPerClick)} TP per click`
+            : node.effectText;
+
+        if (node.id === 0) {
+            cardCost.textContent = 'Free';
+            cardCost.style.color = '#8C93A4';
+        } else if (node.purchased) {
+            cardCost.textContent = 'Unlocked';
+            cardCost.style.color = '#5E8B7E';
+        } else {
+            cardCost.textContent = `${formatNum(node.cost)} TP`;
+            cardCost.style.color = state.tp >= node.cost ? '#D4A359' : '#9AA2B4';
+        }
+
+        refreshCardAffordability();
+        nodeCard.classList.remove('hidden');
+
+        if (window.innerWidth >= 640) {
+            const sp = worldToScreen(node.x, node.y);
+            const cardW = 320;
+            const cardH = nodeCard.offsetHeight || 195;
+            let left = sp.x + node.radius * state.camera.zoom + 16;
+            let top = sp.y - cardH * 0.5;
+
+            if (left + cardW > viewW - 16) {
+                left = sp.x - node.radius * state.camera.zoom - cardW - 16;
+            }
+            left = Math.max(16, Math.min(viewW - cardW - 16, left));
+            top = Math.max(16, Math.min(viewH - cardH - 16, top));
+
+            nodeCard.style.left = `${left}px`;
+            nodeCard.style.top = `${top}px`;
+            nodeCard.style.bottom = 'auto';
+        } else {
+            nodeCard.style.left = '12px';
+            nodeCard.style.top = 'auto';
+            nodeCard.style.bottom = '12px';
+        }
+    }
+
+    function refreshCardAffordability() {
+        if (!activeCardNode || nodeCard.classList.contains('hidden')) return;
+        const node = activeCardNode;
+
+        if (node.id === 0) {
+            cardBuyBtn.textContent = 'Tap Core Node to Harvest TP';
+            cardBuyBtn.className = 'mt-3 w-full py-2 px-3 rounded-lg text-xs font-semibold bg-[#2B303B] text-[#A8B0C2] border border-[#3E4554] cursor-pointer';
+        } else if (node.purchased) {
+            cardBuyBtn.textContent = '✓ Node Unlocked';
+            cardBuyBtn.className = 'mt-3 w-full py-2 px-3 rounded-lg text-xs font-semibold bg-[#24332F] text-[#7DB0A1] border border-[#38524B] cursor-default';
+        } else if (state.tp >= node.cost) {
+            cardBuyBtn.textContent = `Unlock (${formatNum(node.cost)} TP)`;
+            cardBuyBtn.className = 'mt-3 w-full py-2 px-3 rounded-lg text-xs font-semibold bg-[#3E4A5E] text-[#ECEEF2] border border-[#5D6E8A] hover:bg-[#49576E] cursor-pointer';
+        } else {
+            cardBuyBtn.textContent = `Insufficient TP (${formatNum(node.cost)} TP)`;
+            cardBuyBtn.className = 'mt-3 w-full py-2 px-3 rounded-lg text-xs font-semibold bg-[#252830] text-[#6E7585] border border-[#323642] cursor-not-allowed';
+        }
+    }
+
+    function hideNodeCard() {
+        activeCardNode = null;
+        nodeCard.classList.add('hidden');
+    }
+
+    cardBuyBtn.addEventListener('click', () => {
+        if (!activeCardNode) return;
+        if (activeCardNode.id === 0) {
+            triggerManualCoreClick(0, 0);
+            showNodeCard(activeCardNode);
+            return;
+        }
+        purchaseNode(activeCardNode.id);
+    });
+
+    document.getElementById('closeCardBtn').addEventListener('click', () => {
+        state.selectedNodeId = null;
+        hideNodeCard();
+    });
+
+    // =========================================================================
+    // 9. PAN, ZOOM & NODE HIT-TESTING (Mouse & Touch)
+    // =========================================================================
+    let isDragging = false;
+    let dragMoved = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let camStartX = 0;
+    let camStartY = 0;
+
+    function hitTestNode(worldX, worldY) {
+        const core = nodes[0];
+        if (Math.hypot(worldX - core.x, worldY - core.y) <= core.radius + 8) {
+            return core;
+        }
+
+        let closest = null;
+        let closestDist = Infinity;
+        for (let i = 1; i < nodes.length; i++) {
+            const n = nodes[i];
+            if (!isNodeVisible(n)) continue;
+            const d = Math.hypot(worldX - n.x, worldY - n.y);
+            const hitR = n.radius + 8 / Math.max(0.5, state.camera.zoom);
+            if (d <= hitR && d < closestDist) {
+                closest = n;
+                closestDist = d;
+            }
+        }
+        return closest;
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        isDragging = true;
+        dragMoved = false;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        camStartX = state.camera.x;
+        camStartY = state.camera.y;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+        if (isDragging) {
+            const dx = e.clientX - dragStartX;
+            const dy = e.clientY - dragStartY;
+            if (Math.hypot(dx, dy) > 5) dragMoved = true;
+            if (dragMoved) {
+                state.camera.x = camStartX - dx / state.camera.zoom;
+                state.camera.y = camStartY - dy / state.camera.zoom;
+                return;
+            }
+        }
+
+        const wPos = screenToWorld(e.clientX, e.clientY);
+        const hit = hitTestNode(wPos.x, wPos.y);
+        const newHoverId = hit ? hit.id : null;
+
+        if (newHoverId !== state.hoveredNodeId) {
+            state.hoveredNodeId = newHoverId;
+            if (hit) {
+                canvas.classList.add('pointer-hover');
+                showNodeCard(hit);
+            } else {
+                canvas.classList.remove('pointer-hover');
+                if (state.selectedNodeId !== null) {
+                    showNodeCard(nodeMap.get(state.selectedNodeId));
+                } else {
+                    hideNodeCard();
+                }
+            }
+        }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+        if (!isDragging) return;
+        isDragging = false;
+
+        if (!dragMoved && e.target === canvas) {
+            const wPos = screenToWorld(e.clientX, e.clientY);
+            const hit = hitTestNode(wPos.x, wPos.y);
+
+            if (hit) {
+                if (hit.id === 0) {
+                    triggerManualCoreClick(wPos.x, wPos.y);
+                    state.selectedNodeId = 0;
+                    showNodeCard(hit);
+                } else {
+                    state.selectedNodeId = hit.id;
+                    if (!hit.purchased && state.tp >= hit.cost) {
+                        purchaseNode(hit.id);
+                    } else {
+                        showNodeCard(hit);
+                    }
+                }
+            } else {
+                state.selectedNodeId = null;
+                hideNodeCard();
+            }
+        }
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const zoomFactor = e.deltaY < 0 ? 1.13 : 0.885;
+        const oldZoom = state.camera.targetZoom;
+        const newZoom = Math.max(0.22, Math.min(2.4, oldZoom * zoomFactor));
+
+        const wBefore = screenToWorld(e.clientX, e.clientY);
+        state.camera.targetZoom = newZoom;
+        state.camera.zoom = newZoom;
+        const wAfter = screenToWorld(e.clientX, e.clientY);
+        state.camera.x += (wBefore.x - wAfter.x);
+        state.camera.y += (wBefore.y - wAfter.y);
+    }, { passive: false });
+
+    // Touch support (Pan, Pinch Zoom & Tap)
+    let touchState = {
+        active: false,
+        moved: false,
+        startX: 0,
+        startY: 0,
+        camX: 0,
+        camY: 0,
+        pinchDist: 0,
+        pinchZoom: 1
+    };
+
+    canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+            const t = e.touches[0];
+            touchState.active = true;
+            touchState.moved = false;
+            touchState.startX = t.clientX;
+            touchState.startY = t.clientY;
+            touchState.camX = state.camera.x;
+            touchState.camY = state.camera.y;
+        } else if (e.touches.length === 2) {
+            touchState.moved = true;
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            touchState.pinchDist = Math.hypot(dx, dy);
+            touchState.pinchZoom = state.camera.targetZoom;
+        }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        if (e.touches.length === 1 && touchState.active) {
+            const t = e.touches[0];
+            const dx = t.clientX - touchState.startX;
+            const dy = t.clientY - touchState.startY;
+            if (Math.hypot(dx, dy) > 8) touchState.moved = true;
+            if (touchState.moved) {
+                state.camera.x = touchState.camX - dx / state.camera.zoom;
+                state.camera.y = touchState.camY - dy / state.camera.zoom;
+            }
+        } else if (e.touches.length === 2 && touchState.pinchDist > 0) {
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            const dist = Math.hypot(dx, dy);
+            const scale = dist / touchState.pinchDist;
+            state.camera.targetZoom = Math.max(0.22, Math.min(2.4, touchState.pinchZoom * scale));
+        }
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', (e) => {
+        if (e.touches.length === 0 && touchState.active && !touchState.moved) {
+            const wPos = screenToWorld(touchState.startX, touchState.startY);
+            const hit = hitTestNode(wPos.x, wPos.y);
+            if (hit) {
+                if (hit.id === 0) {
+                    triggerManualCoreClick(wPos.x, wPos.y);
+                    state.selectedNodeId = 0;
+                    showNodeCard(hit);
+                } else {
+                    if (state.selectedNodeId === hit.id && !hit.purchased && state.tp >= hit.cost) {
+                        purchaseNode(hit.id);
+                    } else {
+                        state.selectedNodeId = hit.id;
+                        showNodeCard(hit);
+                    }
+                }
+            } else {
+                state.selectedNodeId = null;
+                hideNodeCard();
+            }
+        }
+        if (e.touches.length === 0) {
+            touchState.active = false;
+        }
+    });
+
+    // =========================================================================
+    // 10. HUD BUTTONS, MODAL & TOASTS
+    // =========================================================================
+    payBillBtn.addEventListener('click', () => {
+        payBillEarlyOrSettle();
+    });
+
+    document.getElementById('zoomInBtn').addEventListener('click', () => {
+        state.camera.targetZoom = Math.min(2.4, state.camera.targetZoom * 1.25);
+    });
+
+    document.getElementById('zoomOutBtn').addEventListener('click', () => {
+        state.camera.targetZoom = Math.max(0.22, state.camera.targetZoom * 0.8);
+    });
+
+    document.getElementById('centerBtn').addEventListener('click', () => {
+        state.camera.x = 0;
+        state.camera.y = 0;
+        state.camera.targetZoom = 1.0;
+    });
+
+    const soundBtn = document.getElementById('soundBtn');
+    const soundOnIcon = document.getElementById('soundOnIcon');
+    const soundOffIcon = document.getElementById('soundOffIcon');
+    const soundLabel = document.getElementById('soundLabel');
+
+    soundBtn.addEventListener('click', () => {
+        sound.enabled = !sound.enabled;
+        if (sound.enabled) {
+            soundOnIcon.classList.remove('hidden');
+            soundOffIcon.classList.add('hidden');
+            soundLabel.textContent = 'Sound On';
+            sound.playClick(false);
+        } else {
+            soundOnIcon.classList.add('hidden');
+            soundOffIcon.classList.remove('hidden');
+            soundLabel.textContent = 'Muted';
+        }
+    });
+
+    const settingsModal = document.getElementById('settingsModal');
+    const resetConfirmBox = document.getElementById('resetConfirmBox');
+
+    document.getElementById('menuBtn').addEventListener('click', () => {
+        resetConfirmBox.classList.add('hidden');
+        settingsModal.classList.remove('hidden');
+    });
+
+    document.getElementById('closeModalBtn').addEventListener('click', () => {
+        settingsModal.classList.add('hidden');
+    });
+
+    settingsModal.addEventListener('click', (e) => {
+        if (e.target === settingsModal) settingsModal.classList.add('hidden');
+    });
+
+    document.getElementById('manualSaveBtn').addEventListener('click', () => {
+        saveGame(true);
+        document.getElementById('saveStatusText').textContent = 'Saved just now.';
+    });
+
+    document.getElementById('resetPromptBtn').addEventListener('click', () => {
+        resetConfirmBox.classList.remove('hidden');
+    });
+
+    document.getElementById('cancelResetBtn').addEventListener('click', () => {
+        resetConfirmBox.classList.add('hidden');
+    });
+
+    document.getElementById('confirmResetBtn').addEventListener('click', () => {
+        localStorage.removeItem(SAVE_KEY);
+        for (let i = 1; i < nodes.length; i++) {
+            nodes[i].purchased = false;
+        }
+        state.tp = 0;
+        state.totalTpEarned = 0;
+        state.totalClicks = 0;
+        state.bill.number = 1;
+        state.bill.amountDue = getBillAmountForNumber(1);
+        state.bill.timeRemaining = BILL_INTERVAL_SECONDS;
+        state.bill.isOverdue = false;
+        state.camera.x = 0;
+        state.camera.y = 0;
+        state.camera.targetZoom = 1.0;
+        state.selectedNodeId = null;
+        hideNodeCard();
+        recalculateStats();
+        settingsModal.classList.add('hidden');
+        showToast('Skill Tree Reset');
+    });
+
+    let toastTimeout = null;
+    function showToast(msg) {
+        const banner = document.getElementById('toastBanner');
+        banner.textContent = msg;
+        banner.classList.remove('opacity-0');
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => {
+            banner.classList.add('opacity-0');
+        }, 3200);
+    }
+
+    // =========================================================================
+    // 11. LOCALSTORAGE SAVE & LOAD
+    // =========================================================================
+    function saveGame(notify = false) {
+        try {
+            const purchasedIds = nodes.filter(n => n.purchased).map(n => n.id);
+            const payload = {
+                tp: state.tp,
+                totalTpEarned: state.totalTpEarned,
+                totalClicks: state.totalClicks,
+                bill: {
+                    number: state.bill.number,
+                    amountDue: state.bill.amountDue,
+                    timeRemaining: state.bill.timeRemaining,
+                    isOverdue: state.bill.isOverdue
+                },
+                purchasedIds: purchasedIds,
+                soundEnabled: sound.enabled,
+                timestamp: Date.now()
+            };
+            localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+            if (notify) showToast('Progress Saved');
+        } catch (err) {
+            // Ignore storage quota errors in restricted frames
+        }
+    }
+
+    function loadGame() {
+        try {
+            const raw = localStorage.getItem(SAVE_KEY);
+            if (!raw) return;
+            const data = JSON.parse(raw);
+            if (typeof data.tp === 'number' && isFinite(data.tp)) state.tp = data.tp;
+            if (typeof data.totalTpEarned === 'number') state.totalTpEarned = data.totalTpEarned;
+            if (typeof data.totalClicks === 'number') state.totalClicks = data.totalClicks;
+            if (data.bill && typeof data.bill === 'object') {
+                if (typeof data.bill.number === 'number') state.bill.number = Math.max(1, data.bill.number);
+                if (typeof data.bill.amountDue === 'number') state.bill.amountDue = Math.max(1, data.bill.amountDue);
+                if (typeof data.bill.timeRemaining === 'number') {
+                    state.bill.timeRemaining = Math.max(0, Math.min(BILL_INTERVAL_SECONDS, data.bill.timeRemaining));
+                }
+                state.bill.isOverdue = !!data.bill.isOverdue;
+            }
+            if (Array.isArray(data.purchasedIds)) {
+                for (const id of data.purchasedIds) {
+                    const n = nodeMap.get(id);
+                    if (n) n.purchased = true;
+                }
+            }
+            if (typeof data.soundEnabled === 'boolean') {
+                sound.enabled = data.soundEnabled;
+                if (!sound.enabled) {
+                    soundOnIcon.classList.add('hidden');
+                    soundOffIcon.classList.remove('hidden');
+                    soundLabel.textContent = 'Muted';
+                }
+            }
+        } catch (err) {
+            // Ignore malformed storage
+        }
+    }
+
+    setInterval(() => saveGame(false), 15000);
+
+    // =========================================================================
+    // 12. BOOTSTRAP
+    // =========================================================================
+    window.addEventListener('load', () => {
+        loadGame();
+        recalculateStats();
+        lastTime = performance.now();
+        requestAnimationFrame(update);
+    });
+})();
+</script>
+</body>
+</html>
