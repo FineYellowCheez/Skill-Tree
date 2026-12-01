@@ -223,13 +223,9 @@
                 <button id="closeModalBtn" class="text-[#8C93A4] hover:text-[#ECEEF2] px-2 py-1 text-sm cursor-pointer">✕</button>
             </div>
             <div class="mt-4 space-y-3 text-xs text-[#9AA2B4]">
-                <p>Progress is automatically saved to your browser every 15 seconds and upon unlocking nodes.</p>
-                <div id="saveStatusText" class="text-[#5E8B7E] font-medium h-4"></div>
-                <div class="grid grid-cols-2 gap-2.5 pt-1">
-                    <button id="manualSaveBtn" class="matte-btn rounded-xl py-2.5 px-3 font-semibold text-[#ECEEF2] cursor-pointer">
-                        Save Now
-                    </button>
-                    <button id="resetPromptBtn" class="rounded-xl py-2.5 px-3 font-semibold bg-[#3A2528] border border-[#5C363B] text-[#E0A8AE] hover:bg-[#472C30] cursor-pointer">
+                <p>Progress is not saved between sessions. Refreshing the page will start a fresh run.</p>
+                <div class="pt-1">
+                    <button id="resetPromptBtn" class="w-full rounded-xl py-2.5 px-3 font-semibold bg-[#3A2528] border border-[#5C363B] text-[#E0A8AE] hover:bg-[#472C30] cursor-pointer">
                         Reset Tree
                     </button>
                 </div>
@@ -285,7 +281,6 @@
         }
     };
 
-    const SAVE_KEY = 'skill_tree_incremental_save_v2';
     const BILL_INTERVAL_SECONDS = 120;
 
     function formatNum(num) {
@@ -1174,7 +1169,6 @@
             advanceToNextBill();
             sound.playBillTone(false);
             showToast(`Upkeep Paid: -${formatNum(paidAmount)} TP • Next Bill: ${formatNum(state.bill.amountDue)} TP in 2:00`);
-            saveGame(false);
         } else {
             const partial = Math.floor(state.tp);
             state.tp = 0;
@@ -1184,7 +1178,6 @@
             recalculateStats();
             sound.playBillTone(true);
             showToast(`Bill Overdue! ${formatNum(state.bill.amountDue)} TP remaining (50% TP penalty)`);
-            saveGame(false);
         }
     }
 
@@ -1200,7 +1193,6 @@
                 ? `Debt Settled (-${formatNum(paid)} TP) • Normal efficiency restored!`
                 : `Bill Paid Early (-${formatNum(paid)} TP) • Next Bill: ${formatNum(state.bill.amountDue)} TP in 2:00`
         );
-        saveGame(false);
     }
 
     function purchaseNode(nodeId) {
@@ -1220,7 +1212,6 @@
 
         recalculateStats();
         showNodeCard(node);
-        saveGame(false);
         return true;
     }
 
@@ -2211,11 +2202,6 @@
         if (e.target === settingsModal) settingsModal.classList.add('hidden');
     });
 
-    document.getElementById('manualSaveBtn').addEventListener('click', () => {
-        saveGame(true);
-        document.getElementById('saveStatusText').textContent = 'Saved just now.';
-    });
-
     document.getElementById('resetPromptBtn').addEventListener('click', () => {
         resetConfirmBox.classList.remove('hidden');
     });
@@ -2225,7 +2211,6 @@
     });
 
     document.getElementById('confirmResetBtn').addEventListener('click', () => {
-        localStorage.removeItem(SAVE_KEY);
         for (let i = 1; i < nodes.length; i++) {
             nodes[i].purchased = false;
         }
@@ -2258,78 +2243,20 @@
     }
 
     // =========================================================================
-    // 11. LOCALSTORAGE SAVE & LOAD
+    // 11. BOOTSTRAP (In-Memory Only — No Progress Saved)
     // =========================================================================
-    function saveGame(notify = false) {
-        try {
-            const purchasedIds = nodes.filter(n => n.purchased).map(n => n.id);
-            const payload = {
-                tp: state.tp,
-                totalTpEarned: state.totalTpEarned,
-                totalClicks: state.totalClicks,
-                bill: {
-                    number: state.bill.number,
-                    amountDue: state.bill.amountDue,
-                    timeRemaining: state.bill.timeRemaining,
-                    isOverdue: state.bill.isOverdue
-                },
-                purchasedIds: purchasedIds,
-                soundEnabled: sound.enabled,
-                timestamp: Date.now()
-            };
-            localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
-            if (notify) showToast('Progress Saved');
-        } catch (err) {
-            // Ignore storage quota errors in restricted frames
-        }
-    }
-
-    function loadGame() {
-        try {
-            const raw = localStorage.getItem(SAVE_KEY);
-            if (!raw) return;
-            const data = JSON.parse(raw);
-            if (typeof data.tp === 'number' && isFinite(data.tp)) state.tp = data.tp;
-            if (typeof data.totalTpEarned === 'number') state.totalTpEarned = data.totalTpEarned;
-            if (typeof data.totalClicks === 'number') state.totalClicks = data.totalClicks;
-            if (data.bill && typeof data.bill === 'object') {
-                if (typeof data.bill.number === 'number') state.bill.number = Math.max(1, data.bill.number);
-                if (typeof data.bill.amountDue === 'number') state.bill.amountDue = Math.max(1, data.bill.amountDue);
-                if (typeof data.bill.timeRemaining === 'number') {
-                    state.bill.timeRemaining = Math.max(0, Math.min(BILL_INTERVAL_SECONDS, data.bill.timeRemaining));
-                }
-                state.bill.isOverdue = !!data.bill.isOverdue;
-            }
-            if (Array.isArray(data.purchasedIds)) {
-                for (const id of data.purchasedIds) {
-                    const n = nodeMap.get(id);
-                    if (n) n.purchased = true;
-                }
-            }
-            if (typeof data.soundEnabled === 'boolean') {
-                sound.enabled = data.soundEnabled;
-                if (!sound.enabled) {
-                    soundOnIcon.classList.add('hidden');
-                    soundOffIcon.classList.remove('hidden');
-                    soundLabel.textContent = 'Muted';
-                }
-            }
-        } catch (err) {
-            // Ignore malformed storage
-        }
-    }
-
-    setInterval(() => saveGame(false), 15000);
-
-    // =========================================================================
-    // 12. BOOTSTRAP
-    // =========================================================================
-    window.addEventListener('load', () => {
-        loadGame();
+    function startGame() {
+        resizeCanvas();
         recalculateStats();
         lastTime = performance.now();
         requestAnimationFrame(update);
-    });
+    }
+
+    if (document.readyState === 'complete' || document.readyState === 'interactive') {
+        startGame();
+    } else {
+        window.addEventListener('load', startGame);
+    }
 })();
 </script>
 </body>
