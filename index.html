@@ -1908,25 +1908,6 @@ import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/fireb
         return true;
     }
 
-    function unlockEverythingForTesting() {
-        for (let i = 1; i < nodes.length; i++) {
-            nodes[i].purchased = true;
-        }
-        for (const pNode of prestigeTreeNodes) {
-            pNode.rank = pNode.maxRank;
-        }
-        sound.playUnlock(true);
-        recalculateStats();
-        if (!prestigeModal.classList.contains('hidden')) {
-            updatePrestigeModalUI();
-        }
-        if (state.hoveredNodeId !== null) {
-            showNodeCard(nodeMap.get(state.hoveredNodeId));
-        }
-        saveGameProgress();
-        showToast('Debug [J]: Unlocked all Standard & Prestige nodes!');
-    }
-
     function performCanopyRebirth() {
         const gainedSeeds = getPendingCanopySeeds();
         if (gainedSeeds <= 0) return;
@@ -3009,12 +2990,6 @@ import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/fireb
         }
         if (e.touches.length === 0) {
             touchState.active = false;
-        }
-    });
-
-    window.addEventListener('keydown', (e) => {
-        if (e.key === 'j' || e.key === 'J') {
-            unlockEverythingForTesting();
         }
     });
 
