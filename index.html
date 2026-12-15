@@ -262,14 +262,14 @@
                 <button id="closeModalBtn" class="text-[#8C93A4] hover:text-[#ECEEF2] px-2 py-1 text-sm cursor-pointer">✕</button>
             </div>
             <div class="mt-4 space-y-3 text-xs text-[#9AA2B4]">
-                <p>Progress is not saved between sessions. Refreshing the page will start a fresh run.</p>
+                <p id="saveStatusText">Progress is automatically saved across sessions. You can reset your tree at any time.</p>
                 <div class="pt-1">
                     <button id="resetPromptBtn" class="w-full rounded-xl py-2.5 px-3 font-semibold bg-[#3A2528] border border-[#5C363B] text-[#E0A8AE] hover:bg-[#472C30] cursor-pointer">
                         Reset Tree
                     </button>
                 </div>
                 <div id="resetConfirmBox" class="hidden mt-3 p-3 rounded-xl bg-[#291D20] border border-[#5C363B]">
-                    <p class="text-[#E0A8AE] font-medium mb-2.5">Are you sure? All 400 nodes and TP will be wiped.</p>
+                    <p class="text-[#E0A8AE] font-medium mb-2.5">Are you sure? All Skill Tree nodes, Prestige progress, Canopy Seeds, and TP will be permanently wiped.</p>
                     <div class="flex gap-2">
                         <button id="confirmResetBtn" class="flex-1 py-2 rounded-lg bg-[#8C3B43] text-white font-semibold hover:bg-[#A1454E] cursor-pointer">Yes, Reset</button>
                         <button id="cancelResetBtn" class="flex-1 py-2 rounded-lg matte-btn font-semibold cursor-pointer">Cancel</button>
@@ -312,17 +312,181 @@
         </div>
     </div>
 
-<script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
 /**
  * SKILL TREE — Incremental Clicker Game
  * Complete, self-contained implementation with:
- * - 401-node organic multi-directional non-overlapping skill tree (1 Core + 400 Upgrades)
- * - Fog-of-War discovery system
- * - Weaving Whisp glowing red trailing spirit
- * - Recurring 2-minute Tree Upkeep Bill (40, 600, 1500, ...)
+ * - 1,210-node organic multi-directional non-overlapping skill tree (1 Core + 1,200 Upgrades + 10 Large Nodes)
+ * - 35-node Astral Seed Prestige Constellation & Canopy Rebirth system
+ * - Fog-of-War discovery system & Weaving Whisp spirit
+ * - Recurring 2-minute Tree Upkeep Bill & automatic cloud persistence
  */
 (function() {
     'use strict';
+
+    // =========================================================================
+    // 0. CLOUD PERSISTENCE SETUP
+    // =========================================================================
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    let db = null;
+    let auth = null;
+    let currentUserId = null;
+    let saveInProgress = false;
+    let pendingSaveRequested = false;
+
+    async function initCloudStorage() {
+        try {
+            if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
+            const firebaseConfig = JSON.parse(__firebase_config);
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                await signInWithCustomToken(auth, __initial_auth_token);
+            } else {
+                await signInAnonymously(auth);
+            }
+            currentUserId = auth.currentUser ? auth.currentUser.uid : null;
+        } catch (err) {
+            console.warn('Cloud storage unavailable, continuing in-memory:', err);
+        }
+    }
+
+    function getSaveDocRef() {
+        if (!db || !currentUserId) return null;
+        return doc(db, 'artifacts', appId, 'users', currentUserId, 'skillTreeSaves', 'mainSave');
+    }
+
+    async function saveGameProgress() {
+        const ref = getSaveDocRef();
+        if (!ref) return;
+        if (saveInProgress) {
+            pendingSaveRequested = true;
+            return;
+        }
+        saveInProgress = true;
+        try {
+            const purchasedIds = [];
+            for (let i = 1; i < nodes.length; i++) {
+                if (nodes[i].purchased) purchasedIds.push(nodes[i].id);
+            }
+            const prestigeRanks = {};
+            for (const pNode of prestigeTreeNodes) {
+                if (pNode.rank > 0) prestigeRanks[pNode.id] = pNode.rank;
+            }
+
+            const payload = {
+                tp: state.tp,
+                totalTpEarned: state.totalTpEarned,
+                totalClicks: state.totalClicks,
+                prestige: {
+                    seeds: state.prestige.seeds,
+                    totalSeedsEarned: state.prestige.totalSeedsEarned,
+                    rebirths: state.prestige.rebirths
+                },
+                bill: {
+                    number: state.bill.number,
+                    amountDue: state.bill.amountDue,
+                    timeRemaining: state.bill.timeRemaining,
+                    isOverdue: state.bill.isOverdue
+                },
+                camera: {
+                    x: state.camera.x,
+                    y: state.camera.y,
+                    zoom: state.camera.targetZoom
+                },
+                goldenCoreClicks: state.goldenCoreClicks,
+                gameEnding: state.gameEnding,
+                purchasedIds,
+                prestigeRanks,
+                updatedAt: Date.now()
+            };
+
+            await setDoc(ref, payload);
+        } catch (err) {
+            console.warn('Failed to save progress:', err);
+        } finally {
+            saveInProgress = false;
+            if (pendingSaveRequested) {
+                pendingSaveRequested = false;
+                saveGameProgress();
+            }
+        }
+    }
+
+    async function loadGameProgress() {
+        const ref = getSaveDocRef();
+        if (!ref) return false;
+        try {
+            const snap = await getDoc(ref);
+            if (!snap.exists()) return false;
+            const data = snap.data();
+            if (!data) return false;
+
+            const purchasedSet = new Set(Array.isArray(data.purchasedIds) ? data.purchasedIds : []);
+            for (let i = 1; i < nodes.length; i++) {
+                nodes[i].purchased = purchasedSet.has(nodes[i].id);
+            }
+
+            const pRanks = data.prestigeRanks || {};
+            for (const pNode of prestigeTreeNodes) {
+                if (pNode.id === 'p0') {
+                    pNode.rank = 1;
+                } else {
+                    const savedRank = Number(pRanks[pNode.id] || 0);
+                    pNode.rank = Math.max(0, Math.min(pNode.maxRank, savedRank));
+                }
+            }
+
+            state.tp = Number(data.tp) || 0;
+            state.totalTpEarned = Number(data.totalTpEarned) || 0;
+            state.totalClicks = Number(data.totalClicks) || 0;
+
+            if (data.prestige) {
+                state.prestige.seeds = Number(data.prestige.seeds) || 0;
+                state.prestige.totalSeedsEarned = Number(data.prestige.totalSeedsEarned) || 0;
+                state.prestige.rebirths = Number(data.prestige.rebirths) || 0;
+            }
+
+            if (data.bill) {
+                state.bill.number = Number(data.bill.number) || 1;
+                state.bill.amountDue = Number(data.bill.amountDue) || getEffectiveBillAmount(state.bill.number);
+                state.bill.timeRemaining = typeof data.bill.timeRemaining === 'number'
+                    ? data.bill.timeRemaining
+                    : getBillIntervalSeconds();
+                state.bill.isOverdue = Boolean(data.bill.isOverdue);
+            }
+
+            if (data.camera) {
+                state.camera.x = Number(data.camera.x) || 0;
+                state.camera.y = Number(data.camera.y) || 0;
+                const z = Number(data.camera.zoom) || 1.0;
+                state.camera.zoom = z;
+                state.camera.targetZoom = z;
+            }
+
+            state.goldenCoreClicks = Number(data.goldenCoreClicks) || 0;
+            state.gameEnding = Boolean(data.gameEnding);
+            state.treeFadeAlpha = state.gameEnding ? 0 : 1.0;
+
+            if (state.gameEnding) {
+                document.getElementById('victoryTotalTp').textContent = formatNum(state.totalTpEarned);
+                document.getElementById('victoryRebirths').textContent = state.prestige.rebirths.toString();
+                const overlay = document.getElementById('victoryOverlay');
+                overlay.classList.remove('hidden', 'opacity-0');
+            }
+
+            return true;
+        } catch (err) {
+            console.warn('Failed to load progress:', err);
+            return false;
+        }
+    }
 
     // =========================================================================
     // 1. PALETTE, FORMATTING & CONSTANTS
@@ -1740,6 +1904,7 @@
         if (state.hoveredNodeId === node.id) {
             showNodeCard(node);
         }
+        saveGameProgress();
         return true;
     }
 
@@ -1758,6 +1923,7 @@
         if (state.hoveredNodeId !== null) {
             showNodeCard(nodeMap.get(state.hoveredNodeId));
         }
+        saveGameProgress();
         showToast('Debug [J]: Unlocked all Standard & Prestige nodes!');
     }
 
@@ -1789,6 +1955,7 @@
         spawnRingEffect(0, 0, '#D4A359', 140);
         recalculateStats();
         updatePrestigeModalUI();
+        saveGameProgress();
         showToast(`Canopy Rebirth Complete! +${gainedSeeds} Canopy Seed${gainedSeeds > 1 ? 's' : ''}`);
     }
 
@@ -1965,6 +2132,7 @@
                 requestAnimationFrame(() => {
                     overlay.classList.remove('opacity-0');
                 });
+                saveGameProgress();
                 showToast('The Canopy fades into tranquility...');
             } else {
                 spawnFloatingText(
@@ -2365,6 +2533,7 @@
     // =========================================================================
     let lastTime = performance.now();
     let hudSyncTimer = 0;
+    let autoSaveTimer = 0;
 
     function update(now) {
         const dt = Math.min(0.05, (now - lastTime) / 1000);
@@ -2449,6 +2618,12 @@
             hudSyncTimer = 0;
             updateHUD();
             refreshCardAffordability();
+        }
+
+        autoSaveTimer += dt;
+        if (autoSaveTimer >= 4.0) {
+            autoSaveTimer = 0;
+            saveGameProgress();
         }
 
         render(now / 1000);
@@ -3081,6 +3256,7 @@
         sound.playUnlock(true);
         recalculateStats();
         updatePrestigeModalUI();
+        saveGameProgress();
         showToast(`Unlocked ${sel.name} (Rank ${sel.rank}/${sel.maxRank})`);
     });
 
@@ -3191,6 +3367,7 @@
         overlay.classList.add('hidden', 'opacity-0');
         hideNodeCard();
         recalculateStats();
+        saveGameProgress();
     }
 
     document.getElementById('confirmResetBtn').addEventListener('click', () => {
@@ -3216,14 +3393,27 @@
     }
 
     // =========================================================================
-    // 11. BOOTSTRAP (In-Memory Only — No Progress Saved)
+    // 11. BOOTSTRAP (With Automatic Cloud Save & Load)
     // =========================================================================
-    function startGame() {
+    async function startGame() {
         resizeCanvas();
         recalculateStats();
         lastTime = performance.now();
         requestAnimationFrame(update);
+
+        await initCloudStorage();
+        const loaded = await loadGameProgress();
+        if (loaded) {
+            recalculateStats();
+            showToast('Progress restored');
+        }
     }
+
+    window.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+            saveGameProgress();
+        }
+    });
 
     if (document.readyState === 'complete' || document.readyState === 'interactive') {
         startGame();
