@@ -176,17 +176,17 @@
         <h3 id="cardTitle" class="text-xs font-bold text-[#ECEEF2] mt-1 leading-snug">Node Name</h3>
         <p id="cardDesc" class="text-[11px] text-[#9AA2B4] mt-0.5 leading-snug">Description of what this node does.</p>
 
-        <div class="mt-2 pt-1.5 border-t border-[#2E333F] flex items-center justify-between gap-2">
-            <div class="min-w-0">
+        <div class="mt-2 pt-1.5 border-t border-[#2E333F] flex items-start justify-between gap-2">
+            <div class="flex-1 min-w-0">
                 <div class="text-[9px] uppercase tracking-wider text-[#7E8596]">Effect</div>
-                <div id="cardEffect" class="text-[11px] font-semibold text-[#D5D8E0] truncate">+1 TP per click</div>
+                <div id="cardEffect" class="text-[11px] font-semibold text-[#D5D8E0] leading-snug break-words">+1 TP per click</div>
             </div>
             <div class="text-right shrink-0">
                 <div class="text-[9px] uppercase tracking-wider text-[#7E8596]">Cost</div>
                 <div id="cardCost" class="text-xs font-bold font-mono-num text-[#D4A359]">10 TP</div>
             </div>
         </div>
-        <div id="cardStatusLine" class="mt-1.5 text-[10px] font-semibold text-center py-1 rounded bg-[#262A34] text-[#8C93A4]">
+        <div id="cardStatusLine" class="mt-1.5 text-[10px] font-semibold text-center py-1 px-1.5 rounded bg-[#262A34] text-[#8C93A4] leading-snug">
             Click node to unlock
         </div>
     </div>
@@ -282,6 +282,34 @@
     <!-- Toast Notification Banner -->
     <div id="toastBanner" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-200 matte-panel rounded-xl px-4 py-2 text-xs font-medium text-[#ECEEF2]">
         Saved
+    </div>
+
+    <!-- End-Game Completion Overlay (Appears after clicking Golden Core 5 times) -->
+    <div id="victoryOverlay" class="fixed inset-0 z-50 hidden pointer-events-none flex items-center justify-center p-4 transition-opacity duration-1000 opacity-0">
+        <div class="matte-panel pointer-events-auto rounded-2xl max-w-md w-full p-6 text-center border border-[#D4A359]/60">
+            <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#3A3222] border border-[#D4A359] text-[#F5D491] mb-3">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path d="M12 2L14.8 8.8L22 9.5L16.5 14.2L18.2 21.3L12 17.5L5.8 21.3L7.5 14.2L2 9.5L9.2 8.8L12 2Z"></path>
+                </svg>
+            </div>
+            <h2 class="text-xl font-bold text-[#F5D491]">The Canopy Ascends</h2>
+            <p class="text-xs text-[#9AA2B4] mt-2 leading-relaxed">
+                Every root, star, and filament has been awakened. The Golden Heart dissolves peacefully into the canopy.
+            </p>
+            <div id="victoryStats" class="mt-4 pt-3 border-t border-[#2E333F] grid grid-cols-2 gap-3 text-xs">
+                <div>
+                    <div class="text-[#7E8596]">Total TP Earned</div>
+                    <div id="victoryTotalTp" class="font-mono-num font-semibold text-[#ECEEF2] mt-0.5">0</div>
+                </div>
+                <div>
+                    <div class="text-[#7E8596]">Canopy Rebirths</div>
+                    <div id="victoryRebirths" class="font-mono-num font-semibold text-[#D4A359] mt-0.5">0</div>
+                </div>
+            </div>
+            <button id="playAgainBtn" class="mt-5 w-full py-2.5 px-4 rounded-xl text-xs font-semibold bg-[#3A3222] border border-[#D4A359] text-[#F5D491] hover:bg-[#473D29] cursor-pointer transition-colors">
+                Begin Anew
+            </button>
+        </div>
     </div>
 
 <script>
@@ -1031,6 +1059,183 @@
             createdWhispIds.push(wNode.id);
         }
 
+        // 10 Large Nodes (radius 30, slightly smaller than the 38px core, each requiring all 5–6 connected parent nodes)
+        // Placed across interior, mid-canopy, and outer regions (not just the edges)
+        const largeNodeSpecs = [
+            {
+                name: 'Architect’s Monolith',
+                desc: 'Reshapes the geometry of growth across the entire canopy.',
+                effectText: 'All upgrade nodes are 25% off while this is unlocked.',
+                cost: 4500,
+                branch: 'weave',
+                targetDist: 230,
+                effect: { type: 'largeDiscount', value: 0.25 }
+            },
+            {
+                name: 'Overclocked Pendulum',
+                desc: 'Stretches upkeep deadlines and empowers manual strikes at the cost of steeper node prices.',
+                effectText: '+25s on every deadline & +500 TP per manual click, BUT all node upgrades are 40% MORE expensive.',
+                cost: 12000,
+                branch: 'focus',
+                targetDist: 310,
+                effect: { type: 'largePendulum', timeBonus: 25, clickBonus: 500, costPenalty: 0.40 }
+            },
+            {
+                name: 'Heartwood Colossus',
+                desc: 'Channels immense kinetic weight through every manual strike.',
+                effectText: '×4.0 Manual Click TP & +15% Critical Strike Chance while unlocked.',
+                cost: 35000,
+                branch: 'strike',
+                targetDist: 390,
+                effect: { type: 'largeStrike', clickMult: 4.0, critChance: 0.15 }
+            },
+            {
+                name: 'Verdant Taproot Nexus',
+                desc: 'Draws a relentless surge of sap through every passive root.',
+                effectText: '×5.0 Passive TP/sec & +6 Orbiting Motes while unlocked.',
+                cost: 85000,
+                branch: 'pulse',
+                targetDist: 470,
+                effect: { type: 'largePulse', passiveMult: 5.0, motes: 6 }
+            },
+            {
+                name: 'Aether Crown',
+                desc: 'Amplifies the collective resonance of every unlocked node in the tree.',
+                effectText: '+1.5% All TP per unlocked node while unlocked.',
+                cost: 220000,
+                branch: 'aether',
+                targetDist: 560,
+                effect: { type: 'largeSynergy', value: 0.015 }
+            },
+            {
+                name: 'Gilded Ledger',
+                desc: 'Restructures canopy upkeep obligations and enriches every harvest.',
+                effectText: 'Upkeep Bills cost 35% less & ×2.5 All TP gains while unlocked.',
+                cost: 600000,
+                branch: 'focus',
+                targetDist: 650,
+                effect: { type: 'largeLedger', billDiscount: 0.35, globalMult: 2.5 }
+            },
+            {
+                name: 'Crimson Conduit',
+                desc: 'Infuses the canopy with scarlet velocity, awakening and accelerating Weaving Whisps.',
+                effectText: '+1 Weaving Whisp, +60% Whisp Speed & ×3.0 Whisp Power while unlocked.',
+                cost: 1800000,
+                branch: 'weave',
+                targetDist: 750,
+                effect: { type: 'largeWhisp', count: 1, speed: 1.6, power: 3.0 }
+            },
+            {
+                name: 'Primal Crucible',
+                desc: 'Concentrates raw force into devastating critical blows.',
+                effectText: '+4.0× Critical Strike Damage & ×3.0 Manual Click TP while unlocked.',
+                cost: 5000000,
+                branch: 'strike',
+                targetDist: 860,
+                effect: { type: 'largeCrit', critMult: 4.0, clickMult: 3.0 }
+            },
+            {
+                name: 'Sovereign Lattice',
+                desc: 'Binds every branch into a self-reinforcing geometric matrix.',
+                effectText: '×3.5 Global TP Multiplier & all upgrade nodes are 15% off while unlocked.',
+                cost: 15000000,
+                branch: 'aether',
+                targetDist: 980,
+                effect: { type: 'largeLattice', globalMult: 3.5, discount: 0.15 }
+            },
+            {
+                name: 'World-Tree Bastion',
+                desc: 'The ultimate monument of the canopy, multiplying every source of power.',
+                effectText: '×6.0 All TP Gains & +40s on every deadline while unlocked.',
+                cost: 45000000,
+                branch: 'pulse',
+                targetDist: 1120,
+                effect: { type: 'largeBastion', globalMult: 6.0, timeBonus: 40 }
+            }
+        ];
+
+        const usedLargeParentIds = new Set([0]);
+        for (let lIdx = 0; lIdx < largeNodeSpecs.length; lIdx++) {
+            const spec = largeNodeSpecs[lIdx];
+            const targetAngle = (lIdx / largeNodeSpecs.length) * Math.PI * 2 + 0.35;
+            const targetRadius = spec.targetDist;
+            const largeR = 30;
+
+            let bestSpot = null;
+            let bestScore = Infinity;
+
+            // Search inward and outward around targetRadius so Large Nodes nest inside the canopy
+            const radialOffsets = [0, -35, 35, -70, 70, -105, 105, 140, 180, 220, 260, 310];
+            for (const rOff of radialOffsets) {
+                const rad = Math.max(175, targetRadius + rOff);
+                for (let aStep = 0; aStep < 48; aStep++) {
+                    const ang = targetAngle + (aStep * Math.PI * 2) / 48;
+                    const lx = Math.cos(ang) * rad;
+                    const ly = Math.sin(ang) * rad;
+
+                    // Check clearance against all existing nodes
+                    let clear = true;
+                    for (let k = 0; k < nodes.length; k++) {
+                        const other = nodes[k];
+                        if (Math.hypot(lx - other.x, ly - other.y) < largeR + other.radius + 22) {
+                            clear = false;
+                            break;
+                        }
+                    }
+                    if (!clear) continue;
+
+                    // Gather nearest 5-6 normal nodes surrounding this interior spot
+                    const candidates = [];
+                    for (let k = 1; k < nodes.length; k++) {
+                        const cand = nodes[k];
+                        if (cand.isLargeNode || cand.isWhispNode || usedLargeParentIds.has(cand.id)) continue;
+                        const d = Math.hypot(lx - cand.x, ly - cand.y);
+                        if (d < 260) {
+                            candidates.push({ node: cand, d });
+                        }
+                    }
+                    candidates.sort((a, b) => a.d - b.d);
+
+                    const reqCount = lIdx % 2 === 0 ? 5 : 6;
+                    if (candidates.length < reqCount) continue;
+
+                    const picked = candidates.slice(0, reqCount);
+                    const avgDist = picked.reduce((acc, item) => acc + item.d, 0) / reqCount;
+                    const angleDiff = Math.abs(Math.atan2(Math.sin(ang - targetAngle), Math.cos(ang - targetAngle)));
+                    const radialDiff = Math.abs(rad - targetRadius);
+                    const score = avgDist + angleDiff * 90 + radialDiff * 0.4;
+
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestSpot = { x: lx, y: ly, parents: picked.map(p => p.node.id) };
+                    }
+                }
+                if (bestSpot) break;
+            }
+
+            if (bestSpot) {
+                for (const pid of bestSpot.parents) {
+                    usedLargeParentIds.add(pid);
+                }
+                addNode({
+                    id: nextId++,
+                    x: bestSpot.x,
+                    y: bestSpot.y,
+                    radius: largeR,
+                    branch: spec.branch,
+                    tier: Math.min(15, Math.floor(Math.hypot(bestSpot.x, bestSpot.y) / 82) + 1),
+                    name: spec.name,
+                    desc: spec.desc,
+                    effectText: spec.effectText,
+                    cost: spec.cost,
+                    parents: bestSpot.parents,
+                    effect: spec.effect,
+                    isKeystone: true,
+                    isLargeNode: true
+                });
+            }
+        }
+
         for (const node of nodes) {
             for (const pid of node.parents) {
                 const parent = nodeMap.get(pid);
@@ -1185,23 +1390,66 @@
         return pNode.baseCost * (pNode.rank + 1);
     }
 
+    function getPrestigeRequirement() {
+        return Math.round(PRESTIGE_MIN_TP * Math.pow(16, state.prestige.rebirths));
+    }
+
     function getPendingCanopySeeds() {
-        if (state.tp < PRESTIGE_MIN_TP) return 0;
-        return Math.max(1, Math.floor(Math.sqrt(state.tp / PRESTIGE_MIN_TP)));
+        const req = getPrestigeRequirement();
+        if (state.tp < req) return 0;
+        const scaleReward = Math.pow(2.2, state.prestige.rebirths);
+        return Math.max(1, Math.floor(Math.sqrt(state.tp / req) * scaleReward));
+    }
+
+    function areAllTreesComplete() {
+        for (let i = 1; i < nodes.length; i++) {
+            if (!nodes[i].purchased) return false;
+        }
+        for (let i = 0; i < prestigeTreeNodes.length; i++) {
+            if (prestigeTreeNodes[i].rank < prestigeTreeNodes[i].maxRank) return false;
+        }
+        return true;
     }
 
     function getBillIntervalSeconds() {
-        return BILL_INTERVAL_SECONDS + sumPrestigeBonus('billTime');
+        let extraLargeTime = 0;
+        for (let i = 1; i < nodes.length; i++) {
+            const n = nodes[i];
+            if (!n.purchased || !n.effect) continue;
+            if (n.effect.type === 'largePendulum' || n.effect.type === 'largeBastion') {
+                extraLargeTime += n.effect.timeBonus;
+            }
+        }
+        return BILL_INTERVAL_SECONDS + sumPrestigeBonus('billTime') + extraLargeTime;
     }
 
     function getEffectiveBillAmount(billNumber) {
-        const discount = Math.min(0.80, sumPrestigeBonus('billDiscount'));
+        let largeBillDisc = 0;
+        for (let i = 1; i < nodes.length; i++) {
+            const n = nodes[i];
+            if (n.purchased && n.effect && n.effect.type === 'largeLedger') {
+                largeBillDisc += n.effect.billDiscount;
+            }
+        }
+        const discount = Math.min(0.85, sumPrestigeBonus('billDiscount') + largeBillDisc);
         return Math.max(10, Math.round(getBillAmountForNumber(billNumber) * (1 - discount)));
     }
 
     function getEffectiveNodeCost(node) {
+        let largeCostFactor = 1.0;
+        for (let i = 1; i < nodes.length; i++) {
+            const n = nodes[i];
+            if (!n.purchased || !n.effect) continue;
+            if (n.effect.type === 'largeDiscount') {
+                largeCostFactor *= (1 - n.effect.value);
+            } else if (n.effect.type === 'largePendulum') {
+                largeCostFactor *= (1 + n.effect.costPenalty);
+            } else if (n.effect.type === 'largeLattice') {
+                largeCostFactor *= (1 - n.effect.discount);
+            }
+        }
         const discount = Math.min(0.75, sumPrestigeBonus('nodeDiscount'));
-        return Math.max(1, Math.round(node.cost * (1 - discount)));
+        return Math.max(1, Math.round(node.cost * (1 - discount) * largeCostFactor));
     }
 
     const state = {
@@ -1239,16 +1487,39 @@
             targetZoom: 1.0
         },
         corePulse: 0,
-        hoveredNodeId: null
+        hoveredNodeId: null,
+        goldenCoreReady: false,
+        goldenCoreClicks: 0,
+        gameEnding: false,
+        treeFadeAlpha: 1.0
     };
 
     function isNodeVisible(node) {
         if (node.purchased) return true;
+        if (node.isLargeNode) {
+            // Visible as soon as at least one connected parent node is unlocked
+            for (let i = 0; i < node.parents.length; i++) {
+                const p = nodeMap.get(node.parents[i]);
+                if (p && p.purchased) return true;
+            }
+            return false;
+        }
         for (let i = 0; i < node.parents.length; i++) {
             const p = nodeMap.get(node.parents[i]);
             if (p && p.purchased) return true;
         }
         return false;
+    }
+
+    function canUnlockNode(node) {
+        if (!node || node.purchased || !isNodeVisible(node)) return false;
+        if (node.isLargeNode) {
+            for (let i = 0; i < node.parents.length; i++) {
+                const p = nodeMap.get(node.parents[i]);
+                if (!p || !p.purchased) return false;
+            }
+        }
+        return true;
     }
 
     function recalculateStats() {
@@ -1344,6 +1615,38 @@
                     whispSpeedMult *= 1.5;
                     whispPowerMult *= 5.0;
                     break;
+                case 'largePendulum':
+                    clickFlat += eff.clickBonus;
+                    break;
+                case 'largeStrike':
+                    clickMult *= eff.clickMult;
+                    critChance += eff.critChance;
+                    break;
+                case 'largePulse':
+                    passiveMult *= eff.passiveMult;
+                    moteCount += eff.motes;
+                    break;
+                case 'largeSynergy':
+                    synergyRate += eff.value;
+                    break;
+                case 'largeLedger':
+                    globalMult *= eff.globalMult;
+                    break;
+                case 'largeWhisp':
+                    whispCount += eff.count;
+                    whispSpeedMult *= eff.speed;
+                    whispPowerMult *= eff.power;
+                    break;
+                case 'largeCrit':
+                    critMult += eff.critMult;
+                    clickMult *= eff.clickMult;
+                    break;
+                case 'largeLattice':
+                    globalMult *= eff.globalMult;
+                    break;
+                case 'largeBastion':
+                    globalMult *= eff.globalMult;
+                    break;
             }
         }
 
@@ -1364,6 +1667,7 @@
         state.stats.whispCritMult = whispCritMult;
 
         syncWhisps(whispCount);
+        state.goldenCoreReady = areAllTreesComplete();
         updateHUD();
         refreshCardAffordability();
     }
@@ -1412,18 +1716,24 @@
 
     function purchaseNode(nodeId) {
         const node = nodeMap.get(nodeId);
-        if (!node || node.purchased || !isNodeVisible(node)) return false;
+        if (!canUnlockNode(node)) return false;
         const cost = getEffectiveNodeCost(node);
         if (state.tp < cost) return false;
 
         state.tp -= cost;
         node.purchased = true;
 
-        sound.playUnlock(node.isKeystone || node.isWhispNode);
+        if (node.effect && (node.effect.type === 'largePendulum' || node.effect.type === 'largeBastion') && !state.bill.isOverdue) {
+            state.bill.timeRemaining += node.effect.timeBonus;
+        }
+
+        sound.playUnlock(node.isKeystone || node.isWhispNode || node.isLargeNode);
         spawnRingEffect(node.x, node.y, PALETTE.branches[node.branch].color, node.radius * 2.4);
 
         if (node.isWhispNode && node.effect && node.effect.type === 'unlockWhisp') {
             showToast('Weaving Whisp Awakened!');
+        } else if (node.isLargeNode) {
+            showToast(`Large Node Awakened: ${node.name}!`);
         }
 
         recalculateStats();
@@ -1431,6 +1741,24 @@
             showNodeCard(node);
         }
         return true;
+    }
+
+    function unlockEverythingForTesting() {
+        for (let i = 1; i < nodes.length; i++) {
+            nodes[i].purchased = true;
+        }
+        for (const pNode of prestigeTreeNodes) {
+            pNode.rank = pNode.maxRank;
+        }
+        sound.playUnlock(true);
+        recalculateStats();
+        if (!prestigeModal.classList.contains('hidden')) {
+            updatePrestigeModalUI();
+        }
+        if (state.hoveredNodeId !== null) {
+            showNodeCard(nodeMap.get(state.hoveredNodeId));
+        }
+        showToast('Debug [J]: Unlocked all Standard & Prestige nodes!');
     }
 
     function performCanopyRebirth() {
@@ -1495,6 +1823,37 @@
 
     function updateWhisps(dt) {
         if (whisps.length === 0) return;
+
+        // When Golden Core is active, whisps stop striking and peacefully orbit the center in a circle
+        if (state.goldenCoreReady) {
+            const orbitRadius = 68;
+            const angularSpeed = 1.65;
+            const maxTrailLen = 36;
+
+            for (let i = 0; i < whisps.length; i++) {
+                const w = whisps[i];
+                const slotOffset = (i * Math.PI * 2) / whisps.length;
+                w.orbitAngle = (w.orbitAngle || 0) + angularSpeed * dt;
+                const targetAngle = w.orbitAngle + slotOffset;
+
+                const targetX = Math.cos(targetAngle) * orbitRadius;
+                const targetY = Math.sin(targetAngle) * orbitRadius;
+
+                const blend = Math.min(1, dt * 6.5);
+                const prevX = w.x;
+                const prevY = w.y;
+                w.x += (targetX - w.x) * blend;
+                w.y += (targetY - w.y) * blend;
+                w.vx = (w.x - prevX) / Math.max(0.001, dt);
+                w.vy = (w.y - prevY) / Math.max(0.001, dt);
+
+                w.trail.push({ x: w.x, y: w.y });
+                while (w.trail.length > maxTrailLen) {
+                    w.trail.shift();
+                }
+            }
+            return;
+        }
 
         const speedMult = state.stats.whispSpeedMult;
         const baseSpeed = 880 * Math.min(2.6, Math.pow(speedMult, 0.65));
@@ -1588,6 +1947,39 @@
     }
 
     function triggerManualCoreClick(worldX, worldY) {
+        if (state.gameEnding) return;
+
+        if (state.goldenCoreReady) {
+            state.goldenCoreClicks++;
+            state.corePulse = 1.0;
+            sound.playUnlock(true);
+            spawnRingEffect(0, 0, '#D4A359', 95 + state.goldenCoreClicks * 28);
+
+            if (state.goldenCoreClicks >= 5) {
+                state.gameEnding = true;
+                hideNodeCard();
+                document.getElementById('victoryTotalTp').textContent = formatNum(state.totalTpEarned);
+                document.getElementById('victoryRebirths').textContent = state.prestige.rebirths.toString();
+                const overlay = document.getElementById('victoryOverlay');
+                overlay.classList.remove('hidden');
+                requestAnimationFrame(() => {
+                    overlay.classList.remove('opacity-0');
+                });
+                showToast('The Canopy fades into tranquility...');
+            } else {
+                spawnFloatingText(
+                    0,
+                    -28,
+                    `GOLDEN CORE (${state.goldenCoreClicks}/5)`,
+                    '#F5D491',
+                    true
+                );
+            }
+            updateHUD();
+            refreshCardAffordability();
+            return;
+        }
+
         state.totalClicks++;
         let gain = state.stats.tpPerClick;
         let isCrit = false;
@@ -1683,6 +2075,12 @@
         ctx.fillStyle = PALETTE.bg;
         ctx.fillRect(0, 0, viewW, viewH);
 
+        if (state.treeFadeAlpha <= 0.001) {
+            ctx.restore();
+            return;
+        }
+        ctx.globalAlpha = state.treeFadeAlpha;
+
         const zoom = state.camera.zoom;
         const gridStep = 80 * zoom;
         if (gridStep >= 14) {
@@ -1748,17 +2146,15 @@
                 const ang = timeSec * (1.8 + (m % 3) * 0.3) + (m * Math.PI * 2) / count;
                 const mx = Math.cos(ang) * orbitR;
                 const my = Math.sin(ang) * orbitR;
+
                 ctx.beginPath();
-                ctx.arc(mx, my, 4.2, 0, Math.PI * 2);
-                ctx.fillStyle = '#5E8B7E';
+                ctx.arc(mx, my, 4.5, 0, Math.PI * 2);
+                ctx.fillStyle = PALETTE.branches.pulse.color;
                 ctx.fill();
-                ctx.lineWidth = 1.2;
-                ctx.strokeStyle = '#253832';
-                ctx.stroke();
             }
         }
 
-        // 3. Render Visible Skill Nodes (Nodes 1..400)
+        // 3. Render Visible Skill Nodes (Nodes 1..400 + Large Nodes)
         for (let i = 1; i < nodes.length; i++) {
             const node = nodes[i];
             if (node.x < minX || node.x > maxX || node.y < minY || node.y > maxY) continue;
@@ -1767,8 +2163,19 @@
             const branchInfo = PALETTE.branches[node.branch];
             const isHovered = (state.hoveredNodeId === node.id);
             const effCost = getEffectiveNodeCost(node);
-            const canAfford = !node.purchased && state.tp >= effCost;
+            const reqMet = canUnlockNode(node);
+            const canAfford = reqMet && state.tp >= effCost;
             const r = node.radius + (isHovered ? 2 : 0);
+
+            if (node.isLargeNode) {
+                ctx.beginPath();
+                ctx.arc(node.x, node.y, r + 4.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#1B1E24';
+                ctx.fill();
+                ctx.lineWidth = 1.4;
+                ctx.strokeStyle = node.purchased ? branchInfo.color : '#2E3440';
+                ctx.stroke();
+            }
 
             ctx.beginPath();
             ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
@@ -1776,7 +2183,7 @@
             if (node.purchased) {
                 ctx.fillStyle = branchInfo.color;
                 ctx.fill();
-                ctx.lineWidth = node.isKeystone ? 2.5 : 1.8;
+                ctx.lineWidth = node.isLargeNode ? 3 : (node.isKeystone ? 2.5 : 1.8);
                 ctx.strokeStyle = '#ECEEF2';
                 ctx.stroke();
 
@@ -1787,8 +2194,8 @@
             } else {
                 ctx.fillStyle = PALETTE.nodeAvailableFill;
                 ctx.fill();
-                ctx.lineWidth = canAfford ? 2.4 : 1.6;
-                ctx.strokeStyle = canAfford ? branchInfo.color : PALETTE.nodeAvailableBorder;
+                ctx.lineWidth = canAfford ? 2.6 : 1.6;
+                ctx.strokeStyle = canAfford ? branchInfo.color : (reqMet ? PALETTE.nodeAvailableBorder : '#363C4A');
                 ctx.stroke();
 
                 ctx.beginPath();
@@ -1810,33 +2217,46 @@
         const core = nodes[0];
         const pulseScale = 1 + state.corePulse * 0.11;
         const coreR = core.radius * pulseScale;
+        const isGolden = state.goldenCoreReady;
 
         ctx.beginPath();
         ctx.arc(0, 0, coreR + 6, 0, Math.PI * 2);
-        ctx.fillStyle = '#1B1E24';
+        ctx.fillStyle = isGolden ? '#2B2418' : '#1B1E24';
         ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = '#2E3440';
+        ctx.lineWidth = isGolden ? 2.2 : 1.5;
+        ctx.strokeStyle = isGolden ? '#B8893D' : '#2E3440';
         ctx.stroke();
 
         ctx.beginPath();
         ctx.arc(0, 0, coreR, 0, Math.PI * 2);
-        ctx.fillStyle = state.hoveredNodeId === 0 ? '#323846' : PALETTE.coreFill;
+        if (isGolden) {
+            ctx.fillStyle = state.hoveredNodeId === 0 ? '#D9A95B' : '#C49345';
+        } else {
+            ctx.fillStyle = state.hoveredNodeId === 0 ? '#323846' : PALETTE.coreFill;
+        }
         ctx.fill();
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = state.corePulse > 0.1 ? '#A6B0C4' : PALETTE.coreBorder;
+        ctx.lineWidth = isGolden ? 3.5 : 3;
+        if (isGolden) {
+            ctx.strokeStyle = '#F7E1B5';
+        } else {
+            ctx.strokeStyle = state.corePulse > 0.1 ? '#A6B0C4' : PALETTE.coreBorder;
+        }
         ctx.stroke();
 
         ctx.beginPath();
         ctx.arc(0, 0, coreR * 0.45, 0, Math.PI * 2);
-        ctx.fillStyle = '#8A93A6';
+        ctx.fillStyle = isGolden ? '#F5D491' : '#8A93A6';
         ctx.fill();
 
         if (zoom >= 0.55) {
-            ctx.fillStyle = '#9AA2B4';
+            ctx.fillStyle = isGolden ? '#F5D491' : '#9AA2B4';
             ctx.font = '600 10px Inter, sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('CLICK CORE', 0, coreR + 20);
+            ctx.fillText(
+                isGolden ? `GOLDEN CORE (${state.goldenCoreClicks}/5)` : 'CLICK CORE',
+                0,
+                coreR + 20
+            );
         }
 
         // 5. Render Expanding Pulse Rings
@@ -1950,6 +2370,23 @@
         const dt = Math.min(0.05, (now - lastTime) / 1000);
         lastTime = now;
 
+        if (state.gameEnding) {
+            state.treeFadeAlpha = Math.max(0, state.treeFadeAlpha - dt * 0.42);
+            if (state.corePulse > 0) {
+                state.corePulse = Math.max(0, state.corePulse - dt * 2.5);
+            }
+            for (let i = ringEffects.length - 1; i >= 0; i--) {
+                const re = ringEffects[i];
+                re.life -= dt;
+                const prog = 1 - (re.life / re.maxLife);
+                re.radius = 14 + (re.maxRadius - 14) * prog;
+                if (re.life <= 0) ringEffects.splice(i, 1);
+            }
+            render(now / 1000);
+            requestAnimationFrame(update);
+            return;
+        }
+
         if (!state.bill.isOverdue) {
             state.bill.timeRemaining -= dt;
             if (state.bill.timeRemaining <= 0) {
@@ -2057,15 +2494,16 @@
         nodesCountBadge.textContent = `Nodes Unlocked: ${upgradeNodesUnlocked} / ${totalUpgradeNodes}`;
 
         const pendingSeeds = getPendingCanopySeeds();
+        const reqTp = getPrestigeRequirement();
         if (pendingSeeds > 0) {
             prestigeBtn.className = 'rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5 cursor-pointer bg-[#3A3222] border border-[#D4A359] text-[#F5D491] hover:bg-[#473D29] transition-colors';
             prestigeBtnLabel.textContent = `Prestige (+${pendingSeeds})`;
         } else if (state.prestige.rebirths > 0) {
             prestigeBtn.className = 'matte-btn rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5 cursor-pointer';
-            prestigeBtnLabel.textContent = `Prestige (${state.prestige.seeds} Seeds)`;
+            prestigeBtnLabel.textContent = `Prestige (${formatNum(state.tp)}/${formatNum(reqTp)})`;
         } else {
             prestigeBtn.className = 'matte-btn rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5 cursor-pointer';
-            prestigeBtnLabel.textContent = `Prestige (${formatNum(state.tp)}/100K)`;
+            prestigeBtnLabel.textContent = `Prestige (${formatNum(state.tp)}/${formatNum(reqTp)})`;
         }
 
         const b = state.bill;
@@ -2132,18 +2570,20 @@
         const bInfo = PALETTE.branches[node.branch];
         const effCost = getEffectiveNodeCost(node);
 
-        cardBranchTag.textContent = bInfo.name;
-        cardBranchTag.style.color = bInfo.color;
-        cardTierTag.textContent = node.id === 0 ? 'Center' : `Tier ${node.tier}`;
-        cardTitle.textContent = node.name;
-        cardDesc.textContent = node.desc;
+        cardBranchTag.textContent = node.isLargeNode ? `${bInfo.name} · Large` : bInfo.name;
+        cardBranchTag.style.color = (node.id === 0 && state.goldenCoreReady) ? '#F5D491' : bInfo.color;
+        cardTierTag.textContent = node.id === 0 ? (state.goldenCoreReady ? 'Finale' : 'Center') : (node.isLargeNode ? 'Large Node' : `Tier ${node.tier}`);
+        cardTitle.textContent = (node.id === 0 && state.goldenCoreReady) ? 'Golden Heart of the Canopy' : node.name;
+        cardDesc.textContent = (node.id === 0 && state.goldenCoreReady)
+            ? 'Every node across both trees is unlocked. Strike the Golden Heart 5 times to complete the canopy.'
+            : node.desc;
         cardEffect.textContent = node.id === 0
-            ? `+${formatNum(state.stats.tpPerClick)} TP / click`
+            ? (state.goldenCoreReady ? `Ascension Progress: ${state.goldenCoreClicks} / 5` : `+${formatNum(state.stats.tpPerClick)} TP / click`)
             : node.effectText;
 
         if (node.id === 0) {
-            cardCost.textContent = 'Free';
-            cardCost.style.color = '#8C93A4';
+            cardCost.textContent = state.goldenCoreReady ? 'Final' : 'Free';
+            cardCost.style.color = state.goldenCoreReady ? '#F5D491' : '#8C93A4';
         } else if (node.purchased) {
             cardCost.textContent = 'Owned';
             cardCost.style.color = '#5E8B7E';
@@ -2177,11 +2617,19 @@
         const effCost = getEffectiveNodeCost(node);
 
         if (node.id === 0) {
-            cardStatusLine.textContent = 'Click core to harvest TP';
-            cardStatusLine.className = 'mt-1.5 text-[10px] font-semibold text-center py-1 rounded bg-[#2B303B] text-[#A8B0C2]';
+            cardStatusLine.textContent = state.goldenCoreReady
+                ? `Click Golden Core (${5 - state.goldenCoreClicks} remaining)`
+                : 'Click core to harvest TP';
+            cardStatusLine.className = state.goldenCoreReady
+                ? 'mt-1.5 text-[10px] font-semibold text-center py-1 rounded bg-[#3A3222] text-[#F5D491]'
+                : 'mt-1.5 text-[10px] font-semibold text-center py-1 rounded bg-[#2B303B] text-[#A8B0C2]';
         } else if (node.purchased) {
             cardStatusLine.textContent = '✓ Unlocked';
             cardStatusLine.className = 'mt-1.5 text-[10px] font-semibold text-center py-1 rounded bg-[#24332F] text-[#7DB0A1]';
+        } else if (!canUnlockNode(node)) {
+            const unlockedParents = node.parents.filter(pid => nodeMap.get(pid)?.purchased).length;
+            cardStatusLine.textContent = `Requires all connected nodes (${unlockedParents}/${node.parents.length})`;
+            cardStatusLine.className = 'mt-1.5 text-[10px] font-semibold text-center py-1 rounded bg-[#2A2226] text-[#C88A8E]';
         } else if (state.tp >= effCost) {
             cardStatusLine.textContent = `Click node to unlock (${formatNum(effCost)} TP)`;
             cardStatusLine.className = 'mt-1.5 text-[10px] font-semibold text-center py-1 rounded bg-[#364152] text-[#ECEEF2]';
@@ -2294,7 +2742,7 @@
             if (hit) {
                 if (hit.id === 0) {
                     triggerManualCoreClick(wPos.x, wPos.y);
-                } else if (!hit.purchased && state.tp >= getEffectiveNodeCost(hit)) {
+                } else if (canUnlockNode(hit) && state.tp >= getEffectiveNodeCost(hit)) {
                     purchaseNode(hit.id);
                 }
             }
@@ -2379,13 +2827,19 @@
             if (hit) {
                 if (hit.id === 0) {
                     triggerManualCoreClick(wPos.x, wPos.y);
-                } else if (!hit.purchased && state.tp >= getEffectiveNodeCost(hit)) {
+                } else if (canUnlockNode(hit) && state.tp >= getEffectiveNodeCost(hit)) {
                     purchaseNode(hit.id);
                 }
             }
         }
         if (e.touches.length === 0) {
             touchState.active = false;
+        }
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'j' || e.key === 'J') {
+            unlockEverythingForTesting();
         }
     });
 
@@ -2413,6 +2867,7 @@
 
     function updatePrestigeModalUI() {
         const pending = getPendingCanopySeeds();
+        const reqTp = getPrestigeRequirement();
         const perSeedPct = Math.round((0.25 + sumPrestigeBonus('seedBonus')) * 100);
         prestigeSeedsDisplay.textContent = state.prestige.seeds.toString();
         prestigeBonusDisplay.textContent = `+${state.prestige.totalSeedsEarned * perSeedPct}% All TP`;
@@ -2425,7 +2880,7 @@
         } else {
             doRebirthBtn.disabled = true;
             doRebirthBtn.className = 'px-4 py-2 rounded-xl text-xs font-semibold bg-[#252830] border border-[#323744] text-[#6E7585] cursor-not-allowed';
-            doRebirthBtn.textContent = `Reach ${formatNum(PRESTIGE_MIN_TP)} TP to Rebirth`;
+            doRebirthBtn.textContent = `Reach ${formatNum(reqTp)} TP to Rebirth`;
         }
 
         const sel = prestigeNodeMap.get(selectedPrestigeNodeId) || prestigeTreeNodes[0];
@@ -2707,7 +3162,7 @@
         resetConfirmBox.classList.add('hidden');
     });
 
-    document.getElementById('confirmResetBtn').addEventListener('click', () => {
+    function resetFullGame() {
         for (let i = 1; i < nodes.length; i++) {
             nodes[i].purchased = false;
         }
@@ -2728,10 +3183,25 @@
         state.camera.y = 0;
         state.camera.targetZoom = 1.0;
         state.hoveredNodeId = null;
+        state.goldenCoreReady = false;
+        state.goldenCoreClicks = 0;
+        state.gameEnding = false;
+        state.treeFadeAlpha = 1.0;
+        const overlay = document.getElementById('victoryOverlay');
+        overlay.classList.add('hidden', 'opacity-0');
         hideNodeCard();
         recalculateStats();
+    }
+
+    document.getElementById('confirmResetBtn').addEventListener('click', () => {
+        resetFullGame();
         settingsModal.classList.add('hidden');
         showToast('Skill Tree Reset');
+    });
+
+    document.getElementById('playAgainBtn').addEventListener('click', () => {
+        resetFullGame();
+        showToast('A new canopy takes root');
     });
 
     let toastTimeout = null;
